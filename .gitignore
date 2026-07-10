@@ -1,0 +1,60 @@
+# ==== Meridian .gitignore ====
+
+# --- Secrets / environment ---
+.env
+.env.*
+!.env.example
+
+# --- Local runtime data (never commit personal financial data) ---
+data/local/*
+!data/local/.gitkeep
+*.db
+*.sqlite
+*.sqlite3
+backups/
+
+# --- Python ---
+__pycache__/
+*.py[cod]
+*$py.class
+*.egg-info/
+.eggs/
+.venv/
+venv/
+env/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+dist/
+build/
+
+# --- Node / frontend ---
+node_modules/
+dist/
+dist-ssr/
+.vite/
+coverage/
+*.tsbuildinfo
+.eslintcache
+
+# --- macOS ---
+.DS_Store
+.AppleDouble
+.LSOverride
+._*
+
+# --- Editors ---
+.vscode/*
+!.vscode/extensions.json
+.idea/
+
+# --- Logs / uploads / caches ---
+*.log
+logs/
+uploads/
+.cache/
+
+# --- CI / misc ---
+*.pid
