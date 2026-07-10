@@ -1,0 +1,27 @@
+:root {
+  color-scheme: dark;
+  --bg: #16171d;
+  --text: #e5e7eb;
+
+  font:
+    16px/1.5 system-ui,
+    'Segoe UI',
+    Roboto,
+    sans-serif;
+  color: var(--text);
+  background: var(--bg);
+  font-synthesis: none;
+  text-rendering: optimizeLegibility;
+  -webkit-font-smoothing: antialiased;
+  -moz-osx-font-smoothing: grayscale;
+}
+
+body {
+  margin: 0;
+  min-height: 100svh;
+}
+
+/*
+ * This is a minimal Phase 0 baseline only. The full dark-theme design system
+ * (spacing, typography scale, component tokens) is built in Phase 1.
+ */
