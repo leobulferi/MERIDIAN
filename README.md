@@ -32,17 +32,20 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phase breakdown and
 
 ## Status
 
-**Phase 0 — Environment, Repository, and Quality Foundation.** Repository skeleton, tooling,
-scripts, and CI only. No application code yet (backend/frontend app code starts in Phase 1).
+**Phase 1 — Walking Skeleton.** FastAPI backend with SQLite/Alembic migrations, an
+installable dark-themed bilingual React PWA, app shell navigation, and real health/
+diagnostics/settings endpoints. No financial features yet — those start in Phase 2. See
+`docs/ARCHITECTURE.md` for a current snapshot and `docs/IMPLEMENTATION_PLAN.md` for the
+phase-by-phase log.
 
 ## Repository layout
 
 ```
 meridian/
 ├── apps/
-│   ├── backend/        # FastAPI app, domain, quant, providers, db (Phase 1+)
-│   └── frontend/       # React PWA (Phase 1+)
-├── packages/shared/    # shared types/contracts (e.g., generated OpenAPI types)
+│   ├── backend/        # FastAPI app, domain, quant, providers, db
+│   └── frontend/       # React PWA
+├── packages/shared/    # shared types/contracts (hand-written in Phase 1; see its README)
 ├── data/
 │   ├── demo/           # committed demo seed data
 │   └── local/          # gitignored runtime data (db, caches, uploads)
@@ -53,10 +56,11 @@ meridian/
 ├── CLAUDE.md, README.md, LICENSE, CONTRIBUTING.md
 ```
 
-## Quickstart (placeholder — expands in later phases)
+## Quickstart
 
-Target machine: MacBook Pro 13" 2019 (Intel i5, 8 GB RAM) or similar. See
-[`docs/SETUP_MAC.md`](docs/SETUP_MAC.md) for full setup instructions on that hardware.
+Target machine: MacBook Pro 13" 2019 (Intel i5, 8 GB RAM) or similar (also runs fine on
+Windows via Git Bash). See [`docs/SETUP_MAC.md`](docs/SETUP_MAC.md) for full setup
+instructions on that hardware.
 
 ```bash
 # 1. Verify tooling, create the backend virtualenv, install all dependencies
@@ -65,8 +69,10 @@ bash scripts/setup.sh
 # 2. Run backend + frontend tests, lint, and type checks
 bash scripts/test.sh
 
-# 3. Start local dev servers (backend API is a placeholder until Phase 1)
+# 3. Apply database migrations and start local dev servers
 bash scripts/start.sh
+# → prints http://127.0.0.1:8000 (backend), http://127.0.0.1:5173 (frontend),
+#   and LAN URLs for iPhone access (see docs/IPHONE_ACCESS.md)
 
 # Stop dev servers
 bash scripts/stop.sh

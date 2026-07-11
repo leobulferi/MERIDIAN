@@ -1,15 +1,39 @@
+@import 'tailwindcss';
+
+/*
+ * Meridian design tokens (CLAUDE.md §4/§8: dark by default, only theme in v0.1).
+ * Documented in docs/DESIGN_SYSTEM.md. Tailwind v4 turns each `--color-*` / `--radius-*`
+ * / `--font-*` variable below into matching utilities (bg-bg, text-text-muted, etc.).
+ */
+@theme {
+  --color-bg: #0b0d12;
+  --color-surface: #14171f;
+  --color-surface-hover: #1b1f2a;
+  --color-border: #262b36;
+
+  --color-text: #e5e7eb;
+  --color-text-muted: #9ca3af;
+  --color-text-faint: #6b7280;
+
+  --color-accent: #2dd4bf;
+  --color-accent-strong: #14b8a6;
+  --color-accent-soft: #99f6e4;
+
+  --color-danger: #f87171;
+  --color-warning: #fbbf24;
+  --color-success: #34d399;
+
+  --radius-card: 1rem;
+  --radius-control: 0.5rem;
+
+  --font-sans: system-ui, 'Segoe UI', Roboto, sans-serif;
+}
+
 :root {
   color-scheme: dark;
-  --bg: #16171d;
-  --text: #e5e7eb;
-
-  font:
-    16px/1.5 system-ui,
-    'Segoe UI',
-    Roboto,
-    sans-serif;
-  color: var(--text);
-  background: var(--bg);
+  font: 16px/1.5 var(--font-sans);
+  color: var(--color-text);
+  background: var(--color-bg);
   font-synthesis: none;
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
@@ -21,7 +45,6 @@ body {
   min-height: 100svh;
 }
 
-/*
- * This is a minimal Phase 0 baseline only. The full dark-theme design system
- * (spacing, typography scale, component tokens) is built in Phase 1.
- */
+#root {
+  min-height: 100svh;
+}

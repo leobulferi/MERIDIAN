@@ -1,6 +1,3 @@
-"""Meridian backend package.
-
-Phase 0: tooling placeholder only. FastAPI application code starts in Phase 1.
-"""
+"""Meridian backend package: FastAPI app, domain models, quant, providers, db."""
 
 __version__ = "0.1.0"

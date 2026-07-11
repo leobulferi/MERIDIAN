@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Start local dev servers in the background. Idempotent: re-running restarts any
+# Start local dev servers in the background: applies pending database migrations,
+# then starts the backend and frontend. Idempotent: re-running restarts any
 # already-running servers started by this script. Use scripts/stop.sh to stop them.
 set -euo pipefail
 
@@ -35,12 +36,18 @@ stop_if_running() {
 }
 
 # --- Backend ---
-# Phase 0: no FastAPI application exists yet (app code starts in Phase 1 per
-# docs/ROADMAP.md), so there is nothing to start. This step becomes a real
-# `uvicorn` launch once apps/backend/src/meridian_backend/main.py exists.
 BACKEND_MAIN="$BACKEND_DIR/src/meridian_backend/main.py"
 stop_if_running "$RUN_DIR/backend.pid"
+BACKEND_STARTED=0
 if [ -f "$BACKEND_MAIN" ] && [ -d "$BACKEND_DIR/.venv" ]; then
+  log "Applying database migrations"
+  (
+    cd "$BACKEND_DIR"
+    # shellcheck disable=SC1091
+    source "$(venv_activate "$BACKEND_DIR/.venv")"
+    alembic upgrade head
+  )
+
   log "Starting backend dev server"
   (
     cd "$BACKEND_DIR"
@@ -51,12 +58,14 @@ if [ -f "$BACKEND_MAIN" ] && [ -d "$BACKEND_DIR/.venv" ]; then
     echo $! >"$RUN_DIR/backend.pid"
   )
   echo "Backend running at http://127.0.0.1:8000 (log: data/local/run/backend.log)"
+  BACKEND_STARTED=1
 else
-  log "Backend: no application yet (Phase 0) — skipping. Run scripts/setup.sh if you haven't."
+  log "Backend: no application yet — skipping. Run scripts/setup.sh if you haven't."
 fi
 
 # --- Frontend ---
 stop_if_running "$RUN_DIR/frontend.pid"
+FRONTEND_STARTED=0
 if [ -d "$FRONTEND_DIR/node_modules" ]; then
   log "Starting frontend dev server"
   (
@@ -64,9 +73,43 @@ if [ -d "$FRONTEND_DIR/node_modules" ]; then
     nohup npm run dev -- --host >"$RUN_DIR/frontend.log" 2>&1 &
     echo $! >"$RUN_DIR/frontend.pid"
   )
-  echo "Frontend starting — see data/local/run/frontend.log for the dev server URL"
+  echo "Frontend starting at http://127.0.0.1:5173 (log: data/local/run/frontend.log)"
+  FRONTEND_STARTED=1
 else
   echo "Frontend: dependencies not installed. Run scripts/setup.sh first." >&2
+fi
+
+# --- LAN URLs (for iPhone access, see docs/IPHONE_ACCESS.md) ---
+# The backend computes its own LAN-facing address (meridian_backend.network.get_lan_ip);
+# ask it directly rather than re-implementing OS-specific IP detection here.
+if [ "$BACKEND_STARTED" -eq 1 ]; then
+  log "Waiting for backend to become ready"
+  READY=0
+  for _ in $(seq 1 30); do
+    if curl -sf http://127.0.0.1:8000/api/v1/system/health >/dev/null 2>&1; then
+      READY=1
+      break
+    fi
+    sleep 0.5
+  done
+
+  if [ "$READY" -eq 1 ]; then
+    DIAGNOSTICS_JSON="$(curl -sf http://127.0.0.1:8000/api/v1/system/diagnostics)"
+    LAN_BACKEND_URL="$(
+      cd "$BACKEND_DIR" && source "$(venv_activate ".venv")" \
+        && python -c "import json,sys; print(json.loads(sys.argv[1])['network']['backend'])" "$DIAGNOSTICS_JSON"
+    )"
+    LAN_FRONTEND_URL="$(
+      cd "$BACKEND_DIR" && source "$(venv_activate ".venv")" \
+        && python -c "import json,sys; print(json.loads(sys.argv[1])['network']['frontend'])" "$DIAGNOSTICS_JSON"
+    )"
+    log "iPhone / LAN access (same Wi-Fi network required)"
+    echo "Backend:  $LAN_BACKEND_URL"
+    echo "Frontend: $LAN_FRONTEND_URL"
+    echo "See docs/IPHONE_ACCESS.md for the full walkthrough."
+  else
+    echo "Backend did not become ready in time — skipping LAN URL lookup." >&2
+  fi
 fi
 
 log "Done. Use 'bash scripts/stop.sh' to stop dev servers."

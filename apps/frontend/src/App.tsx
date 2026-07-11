@@ -1,16 +1,21 @@
-import './App.css'
+import { Route, Routes } from 'react-router-dom'
 
-/**
- * Phase 0 placeholder. Real screens (onboarding, dashboard, decision cards, etc.)
- * are out of scope for this phase and start in Phase 1 per docs/ROADMAP.md.
- */
+import { AppShell } from './app/AppShell'
+import { ComingLaterPage } from './pages/ComingLaterPage'
+import { HomePage } from './pages/HomePage'
+import { SettingsPage } from './pages/SettingsPage'
+
 function App() {
   return (
-    <main className="phase-0-placeholder">
-      <h1>Meridian</h1>
-      <p>Repository and tooling foundation — Phase 0.</p>
-      <p>Application screens begin in Phase 1.</p>
-    </main>
+    <Routes>
+      <Route element={<AppShell />}>
+        <Route path="/" element={<HomePage />} />
+        <Route path="/portfolio" element={<ComingLaterPage titleKey="nav.portfolio" />} />
+        <Route path="/markets" element={<ComingLaterPage titleKey="nav.markets" />} />
+        <Route path="/learn" element={<ComingLaterPage titleKey="nav.learn" />} />
+        <Route path="/settings" element={<SettingsPage />} />
+      </Route>
+    </Routes>
   )
 }
 

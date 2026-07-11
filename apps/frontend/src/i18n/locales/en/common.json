@@ -1,0 +1,75 @@
+{
+  "app": {
+    "name": "Meridian",
+    "tagline": "Your personal investment decision engine"
+  },
+  "nav": {
+    "home": "Home",
+    "portfolio": "Portfolio",
+    "markets": "Markets",
+    "learn": "Learn",
+    "settings": "Settings"
+  },
+  "badges": {
+    "demo": "DEMO"
+  },
+  "comingLater": {
+    "title": "Available in a later milestone",
+    "description": "This section hasn't been built yet. It belongs to a later milestone on the Meridian roadmap."
+  },
+  "home": {
+    "welcomeTitle": "Welcome to Meridian",
+    "welcomeBody": "This is the technical foundation of the app: backend, database, installable PWA, and bilingual support. Analysis and decision features arrive in later phases.",
+    "statusTitle": "System status",
+    "statusDescription": "Real-time backend and database status, so you always know whether the data you see is trustworthy.",
+    "backend": "Backend",
+    "database": "Database",
+    "migrations": "Migrations",
+    "upToDate": "Up to date",
+    "outOfDate": "Out of date",
+    "appVersion": "App version",
+    "lastChecked": "Last checked",
+    "statusOk": "Operational",
+    "statusDegraded": "Degraded",
+    "statusError": "Error",
+    "loadError": "Could not reach the backend.",
+    "retry": "Retry"
+  },
+  "settings": {
+    "title": "Settings",
+    "description": "App preferences, base currency, and diagnostic tools.",
+    "language": "Language",
+    "languageHint": "Changes the language across the whole app.",
+    "languageIt": "Italian",
+    "languageEn": "English",
+    "baseCurrency": "Base currency",
+    "baseCurrencyHint": "Currency used to display portfolio values.",
+    "theme": "Theme",
+    "themeNote": "Only the dark theme is available in this release. More themes are planned for later.",
+    "lowResourceMode": "Low Resource Mode",
+    "lowResourceModeHint": "Reduces refresh frequency and computation load, meant for older hardware.",
+    "lowResourceModeTooltip": "When on, the app makes fewer background requests and shows simpler charts to stay light on older computers.",
+    "demoMode": "Demo mode",
+    "demoModeHint": "Shows clearly labeled demo data instead of real data.",
+    "saveAction": "Save settings",
+    "saveSuccess": "Settings saved.",
+    "saveError": "Couldn't save settings. Please try again.",
+    "diagnosticsTitle": "Diagnostics",
+    "diagnosticsDescription": "Technical information useful for support and for accessing the app from an iPhone.",
+    "environment": "Environment",
+    "pythonVersion": "Python version",
+    "platform": "Platform",
+    "networkBackend": "Backend URL (LAN)",
+    "networkFrontend": "Frontend URL (LAN)",
+    "iphoneHintTitle": "iPhone access",
+    "loadError": "Could not load settings."
+  },
+  "common": {
+    "loading": "Loading…",
+    "retry": "Retry",
+    "yes": "Yes",
+    "no": "No",
+    "on": "On",
+    "off": "Off"
+  }
+}

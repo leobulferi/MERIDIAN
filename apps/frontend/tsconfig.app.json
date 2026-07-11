@@ -15,6 +15,9 @@
     "moduleDetection": "force",
     "noEmit": true,
     "jsx": "react-jsx",
+    "paths": {
+      "@meridian/shared/*": ["../../packages/shared/src/*"]
+    },
 
     /* Strict type checking */
     "strict": true,

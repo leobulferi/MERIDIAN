@@ -1,0 +1,75 @@
+{
+  "app": {
+    "name": "Meridian",
+    "tagline": "Il tuo motore personale di decisioni di investimento"
+  },
+  "nav": {
+    "home": "Home",
+    "portfolio": "Portafoglio",
+    "markets": "Mercati",
+    "learn": "Impara",
+    "settings": "Impostazioni"
+  },
+  "badges": {
+    "demo": "DEMO"
+  },
+  "comingLater": {
+    "title": "Disponibile in una versione futura",
+    "description": "Questa sezione non è ancora stata sviluppata. Fa parte di una milestone successiva della roadmap di Meridian."
+  },
+  "home": {
+    "welcomeTitle": "Benvenuto in Meridian",
+    "welcomeBody": "Questa è la base tecnica dell'applicazione: backend, database, PWA installabile e supporto bilingue. Le funzionalità di analisi e decisione arriveranno nelle prossime fasi.",
+    "statusTitle": "Stato del sistema",
+    "statusDescription": "Stato in tempo reale del backend e del database, così sai sempre se i dati che vedi sono affidabili.",
+    "backend": "Backend",
+    "database": "Database",
+    "migrations": "Migrazioni",
+    "upToDate": "Aggiornate",
+    "outOfDate": "Da aggiornare",
+    "appVersion": "Versione app",
+    "lastChecked": "Ultimo controllo",
+    "statusOk": "Operativo",
+    "statusDegraded": "Degradato",
+    "statusError": "Errore",
+    "loadError": "Impossibile contattare il backend.",
+    "retry": "Riprova"
+  },
+  "settings": {
+    "title": "Impostazioni",
+    "description": "Preferenze dell'app, valuta di base e strumenti diagnostici.",
+    "language": "Lingua",
+    "languageHint": "Cambia la lingua di tutta l'applicazione.",
+    "languageIt": "Italiano",
+    "languageEn": "Inglese",
+    "baseCurrency": "Valuta di base",
+    "baseCurrencyHint": "Valuta usata per mostrare i valori del portafoglio.",
+    "theme": "Tema",
+    "themeNote": "Solo il tema scuro è disponibile in questa versione. Altri temi arriveranno in futuro.",
+    "lowResourceMode": "Modalità a basse risorse",
+    "lowResourceModeHint": "Riduce la frequenza di aggiornamento e il carico di calcolo, pensata per hardware meno recente.",
+    "lowResourceModeTooltip": "Quando attiva, l'app effettua meno richieste in background e mostra grafici più semplici per restare leggera su computer meno recenti.",
+    "demoMode": "Modalità demo",
+    "demoModeHint": "Mostra dati dimostrativi chiaramente etichettati invece di dati reali.",
+    "saveAction": "Salva impostazioni",
+    "saveSuccess": "Impostazioni salvate.",
+    "saveError": "Impossibile salvare le impostazioni. Riprova.",
+    "diagnosticsTitle": "Diagnostica",
+    "diagnosticsDescription": "Informazioni tecniche utili per il supporto e per l'accesso da iPhone.",
+    "environment": "Ambiente",
+    "pythonVersion": "Versione Python",
+    "platform": "Piattaforma",
+    "networkBackend": "URL backend (rete locale)",
+    "networkFrontend": "URL frontend (rete locale)",
+    "iphoneHintTitle": "Accesso da iPhone",
+    "loadError": "Impossibile caricare le impostazioni."
+  },
+  "common": {
+    "loading": "Caricamento…",
+    "retry": "Riprova",
+    "yes": "Sì",
+    "no": "No",
+    "on": "Attiva",
+    "off": "Disattiva"
+  }
+}
