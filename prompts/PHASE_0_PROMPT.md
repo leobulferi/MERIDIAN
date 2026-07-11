@@ -11,7 +11,7 @@ Create the Meridian repository skeleton with Git, quality tooling, scripts, CI, 
 1. **Environment inspection** (do this first, record findings):
    - Current directory contents; installed versions of Python, Node, npm, git.
    - Verify Python ≥ 3.11 and Node ≥ 18 (LTS). If missing/incompatible, stop and tell the user the exact install command; do not proceed on guesses.
-2. **Repository structure** per CLAUDE.md §4: `apps/backend`, `apps/frontend` (empty placeholders with README stubs are acceptable *only* in this phase), `packages/shared`, `data/demo`, `data/local/.gitkeep`, `docs`, `scripts`.
+2. **Repository structure** per CLAUDE.md §4: `apps/backend`, `apps/frontend` (empty placeholders with README stubs are acceptable _only_ in this phase), `packages/shared`, `data/demo`, `data/local/.gitkeep`, `docs`, `scripts`.
 3. **Git**: `git init` (if needed), comprehensive `.gitignore` (Python, Node, macOS, `.env`, `data/local/`, databases, caches, uploads, build artifacts).
 4. **Root files**: `README.md` (what Meridian is, v0.1 scope, quickstart placeholder), `LICENSE` (MIT unless user says otherwise), `CONTRIBUTING.md` (brief), `.env.example` (empty sections with comments for future variables).
 5. **Backend tooling**: `apps/backend/pyproject.toml` with Ruff + mypy + pytest configuration; virtual environment via `scripts/setup.sh`; a trivial `tests/test_sanity.py`.

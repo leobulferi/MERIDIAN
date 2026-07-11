@@ -10,13 +10,13 @@ The original master prompt asked for the entire system (47 sections, 29 done-cri
 
 A local PWA where the user completes onboarding, enters or imports a real portfolio, sees professional-grade portfolio analysis with full data provenance, and receives simple, explained, deterministic decisions — in Italian and English, on Mac and iPhone.
 
-| Phase | Name | Delivers | Ends with |
-|-------|------|----------|-----------|
-| 0 | Environment & foundation | Repo, Git, tooling, CI, scripts, plan docs | `phase-0-complete` tag |
-| 1 | Walking skeleton | FastAPI + React PWA + SQLite/Alembic + i18n + dark design system + health/diagnostics + demo-mode flag | `phase-1-complete` |
-| 2 | Core domain | Onboarding & financial profile, portfolios, positions, transactions, manual entry, CSV import, dashboard | `phase-2-complete` |
-| 3 | Data platform | Provider abstraction, ≥1 verified real data source (with demo fallback), cache, provenance, freshness, quotas | `phase-3-complete` |
-| 4 | Quant & decisions | Returns/indicators/risk metrics, portfolio analysis, deterministic decision engine, bilingual beginner explanations, decision cards UI | `phase-4-complete` = **v0.1** tag |
+| Phase | Name                     | Delivers                                                                                                                               | Ends with                         |
+| ----- | ------------------------ | -------------------------------------------------------------------------------------------------------------------------------------- | --------------------------------- |
+| 0     | Environment & foundation | Repo, Git, tooling, CI, scripts, plan docs                                                                                             | `phase-0-complete` tag            |
+| 1     | Walking skeleton         | FastAPI + React PWA + SQLite/Alembic + i18n + dark design system + health/diagnostics + demo-mode flag                                 | `phase-1-complete`                |
+| 2     | Core domain              | Onboarding & financial profile, portfolios, positions, transactions, manual entry, CSV import, dashboard                               | `phase-2-complete`                |
+| 3     | Data platform            | Provider abstraction, ≥1 verified real data source (with demo fallback), cache, provenance, freshness, quotas                          | `phase-3-complete`                |
+| 4     | Quant & decisions        | Returns/indicators/risk metrics, portfolio analysis, deterministic decision engine, bilingual beginner explanations, decision cards UI | `phase-4-complete` = **v0.1** tag |
 
 **Explicitly excluded from v0.1** (interfaces designed, features not built): live/paper order execution, broker integrations, portfolio optimization/builder, backtesting, Monte Carlo, LLM assistant and agents, adaptive model weights, watchlists/screeners, news, scheduler/notifications, ML models, asset classes beyond equities/ETFs (others are data-only or unsupported, labeled as such).
 

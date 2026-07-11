@@ -10,9 +10,9 @@ It is not a passive dashboard. Its core loop is:
 > → let the user simulate them via paper trading → record everything → learn conservatively
 > over time.
 
-Every primary surface answers: *What should I do? Why? How much? At what price? Over what
+Every primary surface answers: _What should I do? Why? How much? At what price? Over what
 horizon? What could make this wrong? How confident is the system? What data was used, and
-how fresh is it?*
+how fresh is it?_
 
 Full product rules, architecture, and non-negotiable principles live in [`CLAUDE.md`](../CLAUDE.md).
 

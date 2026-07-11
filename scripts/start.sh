@@ -11,6 +11,17 @@ mkdir -p "$RUN_DIR"
 
 log() { printf '\n\033[1;34m==> %s\033[0m\n' "$1"; }
 
+# POSIX venvs place the activate script in bin/; Windows venvs (including
+# python launched from Git Bash) place it in Scripts/. Detect whichever exists.
+venv_activate() {
+  local venv_dir="$1"
+  if [ -f "$venv_dir/bin/activate" ]; then
+    echo "$venv_dir/bin/activate"
+  elif [ -f "$venv_dir/Scripts/activate" ]; then
+    echo "$venv_dir/Scripts/activate"
+  fi
+}
+
 stop_if_running() {
   local pid_file="$1"
   if [ -f "$pid_file" ]; then
@@ -34,7 +45,7 @@ if [ -f "$BACKEND_MAIN" ] && [ -d "$BACKEND_DIR/.venv" ]; then
   (
     cd "$BACKEND_DIR"
     # shellcheck disable=SC1091
-    source .venv/bin/activate
+    source "$(venv_activate "$BACKEND_DIR/.venv")"
     nohup uvicorn meridian_backend.main:app --reload --port 8000 \
       >"$RUN_DIR/backend.log" 2>&1 &
     echo $! >"$RUN_DIR/backend.pid"

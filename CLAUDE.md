@@ -1,6 +1,6 @@
 # CLAUDE.md — Meridian Project Constitution
 
-This file governs all Claude Code sessions in this repository. It applies to every phase. Phase prompts define *what* to build; this file defines *how* and *what is never acceptable*.
+This file governs all Claude Code sessions in this repository. It applies to every phase. Phase prompts define _what_ to build; this file defines _how_ and _what is never acceptable_.
 
 ---
 
@@ -12,7 +12,7 @@ It is not a passive dashboard. Its core loop is:
 
 > collect data → analyze instruments and the user's portfolio → produce explicit, explained, risk-checked decisions (BUY / BUY_GRADUALLY / HOLD / REDUCE / SELL / AVOID / WAIT) → let the user simulate them via paper trading → record everything → learn conservatively over time.
 
-Every primary surface must answer: *What should I do? Why? How much? At what price? Over what horizon? What could make this wrong? How confident is the system? What data was used, and how fresh is it?*
+Every primary surface must answer: _What should I do? Why? How much? At what price? Over what horizon? What could make this wrong? How confident is the system? What data was used, and how fresh is it?_
 
 **v0.1 scope (current milestone):** Phases 0–4 only — foundation, core domain, data platform, quantitative analysis, and a simple deterministic decision engine. No live trading, no multi-agent LLM loops, no adaptive learning, no broker execution, no full backtesting. Design clean interfaces so these can be added later without rework.
 
@@ -38,6 +38,7 @@ Every primary surface must answer: *What should I do? Why? How much? At what pri
 Target machine: MacBook Pro 13" 2019, Intel i5 quad-core 1.4 GHz, 8 GB RAM, macOS. Primary devices: this Mac + iPhone (Safari) on the same LAN.
 
 Therefore:
+
 - No Docker, Kubernetes, Redis, local LLMs, GPU dependencies, or heavy always-on services.
 - **Low Resource Mode on by default:** reduced polling, bounded concurrency, small data windows, downsampled charts, no expensive background work.
 - Backend does the computation; the browser never loads full price histories. Paginate tables, lazy-load heavy screens, cache calculations.
@@ -99,7 +100,7 @@ meridian/
 - Restricted CORS (localhost + LAN origin only).
 - Audit log table for significant actions from Phase 2 onward.
 - Data export and local-data deletion supported (v0.1: at minimum a documented backup script).
-- No telemetry. No broker credentials ever. Never scrape private/logged-in pages. Scalable Capital appears only as broker *metadata* + generic CSV mapping; no automation without a verified official API.
+- No telemetry. No broker credentials ever. Never scrape private/logged-in pages. Scalable Capital appears only as broker _metadata_ + generic CSV mapping; no automation without a verified official API.
 
 ---
 
@@ -116,7 +117,7 @@ meridian/
 
 ## 8. UX principles
 
-- **Beginner-first, progressive disclosure.** Three levels for every decision: *In brief* → *Why* → *Full analysis*. Show the action first, never only opaque scores.
+- **Beginner-first, progressive disclosure.** Three levels for every decision: _In brief_ → _Why_ → _Full analysis_. Show the action first, never only opaque scores.
 - Every advanced term gets a tooltip/glossary entry: beginner definition, why it matters, limitations, simple example, formula where useful (Italian and English).
 - **Bilingual:** Italian default, English complete. All strings via translation keys; locale-aware numbers, currencies, dates, percentages.
 - **Dark theme by default.** Apple-like clarity, Scalable-like simplicity, original identity: generous spacing, clear hierarchy, rounded professional cards, accessible contrast, skeleton loading, good empty states, clear error states.

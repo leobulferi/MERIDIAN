@@ -10,6 +10,19 @@ FRONTEND_DIR="$ROOT_DIR/apps/frontend"
 log() { printf '\n\033[1;34m==> %s\033[0m\n' "$1"; }
 fail() { printf '\033[1;31mERROR: %s\033[0m\n' "$1" >&2; exit 1; }
 
+# POSIX venvs place the activate script in bin/; Windows venvs (including
+# python launched from Git Bash) place it in Scripts/. Detect whichever exists.
+venv_activate() {
+  local venv_dir="$1"
+  if [ -f "$venv_dir/bin/activate" ]; then
+    echo "$venv_dir/bin/activate"
+  elif [ -f "$venv_dir/Scripts/activate" ]; then
+    echo "$venv_dir/Scripts/activate"
+  else
+    fail "No activate script found under $venv_dir/bin or $venv_dir/Scripts."
+  fi
+}
+
 # --- Python ---
 log "Checking Python version (>= 3.11 required)"
 if ! command -v python3 >/dev/null 2>&1; then
@@ -51,7 +64,7 @@ if [ ! -d ".venv" ]; then
   python3 -m venv .venv
 fi
 # shellcheck disable=SC1091
-source .venv/bin/activate
+source "$(venv_activate "$BACKEND_DIR/.venv")"
 python -m pip install --upgrade pip -q
 pip install -e ".[dev]" -q
 deactivate

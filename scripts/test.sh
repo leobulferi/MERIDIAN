@@ -9,6 +9,18 @@ FRONTEND_DIR="$ROOT_DIR/apps/frontend"
 
 FAILED=0
 log() { printf '\n\033[1;34m==> %s\033[0m\n' "$1"; }
+
+# POSIX venvs place the activate script in bin/; Windows venvs (including
+# python launched from Git Bash) place it in Scripts/. Detect whichever exists.
+venv_activate() {
+  local venv_dir="$1"
+  if [ -f "$venv_dir/bin/activate" ]; then
+    echo "$venv_dir/bin/activate"
+  elif [ -f "$venv_dir/Scripts/activate" ]; then
+    echo "$venv_dir/Scripts/activate"
+  fi
+}
+
 run_step() {
   local desc="$1"; shift
   log "$desc"
@@ -26,7 +38,7 @@ else
   (
     cd "$BACKEND_DIR"
     # shellcheck disable=SC1091
-    source .venv/bin/activate
+    source "$(venv_activate "$BACKEND_DIR/.venv")"
     run_step "Backend: ruff check" ruff check .
     run_step "Backend: mypy" mypy .
     run_step "Backend: pytest" pytest -q

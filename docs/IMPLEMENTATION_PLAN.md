@@ -75,12 +75,12 @@ commit and tag.
 
 ### Environment versions found (this session)
 
-| Tool | Version |
-|------|---------|
+| Tool   | Version                                                                   |
+| ------ | ------------------------------------------------------------------------- |
 | Python | 3.13.5 (`/Library/Frameworks/Python.framework/Versions/3.13/bin/python3`) |
-| Node | v22.11.0 (`/usr/local/bin/node`, standalone install) |
-| npm | 10.9.0 |
-| git | 2.43.0 |
+| Node   | v22.11.0 (`/usr/local/bin/node`, standalone install)                      |
+| npm    | 10.9.0                                                                    |
+| git    | 2.43.0                                                                    |
 
 ---
 
