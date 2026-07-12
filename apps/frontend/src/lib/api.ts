@@ -1,7 +1,29 @@
 import type {
+  Account,
+  AccountCreate,
+  AccountUpdate,
   ApiErrorEnvelope,
+  CsvImportReport,
+  CsvPreviewResponse,
+  DashboardResponse,
   DiagnosticsResponse,
+  FinancialProfileUpdate,
+  FinancialProfileWithSummary,
+  Goal,
+  GoalCreate,
+  GoalUpdate,
   HealthResponse,
+  Instrument,
+  InstrumentCreate,
+  Page,
+  Portfolio,
+  PortfolioCreate,
+  PortfolioUpdate,
+  Position,
+  PositionCreate,
+  PositionUpdate,
+  Transaction,
+  TransactionCreate,
   UserSettings,
   UserSettingsUpdate,
 } from '@meridian/shared/types'
@@ -23,6 +45,14 @@ export class ApiError extends Error {
   }
 }
 
+async function handleErrorResponse(response: Response, path: string): Promise<never> {
+  const body = (await response.json().catch(() => null)) as ApiErrorEnvelope | null
+  if (body?.error) {
+    throw new ApiError(body.error)
+  }
+  throw new Error(`Request to ${path} failed with status ${response.status}`)
+}
+
 async function request<T>(path: string, init?: RequestInit): Promise<T> {
   const response = await fetch(`${API_BASE_URL}${path}`, {
     ...init,
@@ -30,15 +60,20 @@ async function request<T>(path: string, init?: RequestInit): Promise<T> {
   })
 
   if (!response.ok) {
-    const body = (await response.json().catch(() => null)) as ApiErrorEnvelope | null
-    if (body?.error) {
-      throw new ApiError(body.error)
-    }
-    throw new Error(`Request to ${path} failed with status ${response.status}`)
+    await handleErrorResponse(response, path)
   }
 
   return response.json() as Promise<T>
 }
+
+async function requestVoid(path: string, init?: RequestInit): Promise<void> {
+  const response = await fetch(`${API_BASE_URL}${path}`, init)
+  if (!response.ok) {
+    await handleErrorResponse(response, path)
+  }
+}
+
+// --- System ---
 
 export function getHealth(): Promise<HealthResponse> {
   return request<HealthResponse>('/api/v1/system/health')
@@ -47,6 +82,8 @@ export function getHealth(): Promise<HealthResponse> {
 export function getDiagnostics(): Promise<DiagnosticsResponse> {
   return request<DiagnosticsResponse>('/api/v1/system/diagnostics')
 }
+
+// --- Settings ---
 
 export function getSettings(): Promise<UserSettings> {
   return request<UserSettings>('/api/v1/setup/settings')
@@ -57,4 +94,204 @@ export function updateSettings(payload: UserSettingsUpdate): Promise<UserSetting
     method: 'PUT',
     body: JSON.stringify(payload),
   })
+}
+
+// --- Financial profile / goals ---
+
+export function getProfile(): Promise<FinancialProfileWithSummary> {
+  return request<FinancialProfileWithSummary>('/api/v1/setup/profile')
+}
+
+export function updateProfile(
+  payload: FinancialProfileUpdate,
+): Promise<FinancialProfileWithSummary> {
+  return request<FinancialProfileWithSummary>('/api/v1/setup/profile', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function listGoals(): Promise<Goal[]> {
+  return request<Goal[]>('/api/v1/goals')
+}
+
+export function createGoal(payload: GoalCreate): Promise<Goal> {
+  return request<Goal>('/api/v1/goals', { method: 'POST', body: JSON.stringify(payload) })
+}
+
+export function updateGoal(goalId: number, payload: GoalUpdate): Promise<Goal> {
+  return request<Goal>(`/api/v1/goals/${goalId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteGoal(goalId: number): Promise<void> {
+  return requestVoid(`/api/v1/goals/${goalId}`, { method: 'DELETE' })
+}
+
+// --- Portfolios / accounts ---
+
+export function listPortfolios(page = 1, pageSize = 20): Promise<Page<Portfolio>> {
+  return request<Page<Portfolio>>(`/api/v1/portfolios?page=${page}&page_size=${pageSize}`)
+}
+
+export function getPortfolio(portfolioId: number): Promise<Portfolio> {
+  return request<Portfolio>(`/api/v1/portfolios/${portfolioId}`)
+}
+
+export function createPortfolio(payload: PortfolioCreate): Promise<Portfolio> {
+  return request<Portfolio>('/api/v1/portfolios', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updatePortfolio(portfolioId: number, payload: PortfolioUpdate): Promise<Portfolio> {
+  return request<Portfolio>(`/api/v1/portfolios/${portfolioId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deletePortfolio(portfolioId: number): Promise<void> {
+  return requestVoid(`/api/v1/portfolios/${portfolioId}`, { method: 'DELETE' })
+}
+
+export function listAccounts(portfolioId: number): Promise<Account[]> {
+  return request<Account[]>(`/api/v1/portfolios/${portfolioId}/accounts`)
+}
+
+export function createAccount(portfolioId: number, payload: AccountCreate): Promise<Account> {
+  return request<Account>(`/api/v1/portfolios/${portfolioId}/accounts`, {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updateAccount(accountId: number, payload: AccountUpdate): Promise<Account> {
+  return request<Account>(`/api/v1/accounts/${accountId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deleteAccount(accountId: number): Promise<void> {
+  return requestVoid(`/api/v1/accounts/${accountId}`, { method: 'DELETE' })
+}
+
+export function getDashboard(portfolioId: number): Promise<DashboardResponse> {
+  return request<DashboardResponse>(`/api/v1/portfolios/${portfolioId}/dashboard`)
+}
+
+export function resetDemo(): Promise<Portfolio> {
+  return request<Portfolio>('/api/v1/demo/reset', { method: 'POST' })
+}
+
+// --- Instruments ---
+
+export function searchInstruments(query: string, pageSize = 10): Promise<Page<Instrument>> {
+  const q = encodeURIComponent(query)
+  return request<Page<Instrument>>(`/api/v1/instruments?q=${q}&page_size=${pageSize}`)
+}
+
+export function createInstrument(payload: InstrumentCreate): Promise<Instrument> {
+  return request<Instrument>('/api/v1/instruments', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+// --- Positions ---
+
+export function listPositions(params: {
+  accountId?: number
+  portfolioId?: number
+}): Promise<Page<Position>> {
+  const search = new URLSearchParams()
+  if (params.accountId !== undefined) search.set('account_id', String(params.accountId))
+  if (params.portfolioId !== undefined) search.set('portfolio_id', String(params.portfolioId))
+  search.set('page_size', '100')
+  return request<Page<Position>>(`/api/v1/positions?${search.toString()}`)
+}
+
+export function createPosition(payload: PositionCreate): Promise<Position> {
+  return request<Position>('/api/v1/positions', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function updatePosition(positionId: number, payload: PositionUpdate): Promise<Position> {
+  return request<Position>(`/api/v1/positions/${positionId}`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function deletePosition(positionId: number): Promise<void> {
+  return requestVoid(`/api/v1/positions/${positionId}`, { method: 'DELETE' })
+}
+
+// --- Transactions ---
+
+export function listTransactions(params: {
+  accountId?: number
+  portfolioId?: number
+  page?: number
+  pageSize?: number
+}): Promise<Page<Transaction>> {
+  const search = new URLSearchParams()
+  if (params.accountId !== undefined) search.set('account_id', String(params.accountId))
+  if (params.portfolioId !== undefined) search.set('portfolio_id', String(params.portfolioId))
+  search.set('page', String(params.page ?? 1))
+  search.set('page_size', String(params.pageSize ?? 20))
+  return request<Page<Transaction>>(`/api/v1/transactions?${search.toString()}`)
+}
+
+export function createTransaction(payload: TransactionCreate): Promise<Transaction> {
+  return request<Transaction>('/api/v1/transactions', {
+    method: 'POST',
+    body: JSON.stringify(payload),
+  })
+}
+
+// --- CSV import ---
+
+export function csvTemplateUrl(): string {
+  return `${API_BASE_URL}/api/v1/csv-import/template`
+}
+
+export function previewCsv(file: File): Promise<CsvPreviewResponse> {
+  const formData = new FormData()
+  formData.set('file', file)
+  return fetch(`${API_BASE_URL}/api/v1/csv-import/preview`, {
+    method: 'POST',
+    body: formData,
+  }).then(async (response) => {
+    if (!response.ok) {
+      await handleErrorResponse(response, '/api/v1/csv-import/preview')
+    }
+    return response.json() as Promise<CsvPreviewResponse>
+  })
+}
+
+export function importCsv(
+  accountId: number,
+  file: File,
+  mapping: Record<string, string>,
+  dryRun: boolean,
+): Promise<CsvImportReport> {
+  const formData = new FormData()
+  formData.set('file', file)
+  formData.set('mapping', JSON.stringify(mapping))
+  const path = `/api/v1/csv-import/${accountId}?dry_run=${dryRun ? 'true' : 'false'}`
+  return fetch(`${API_BASE_URL}${path}`, { method: 'POST', body: formData }).then(
+    async (response) => {
+      if (!response.ok) {
+        await handleErrorResponse(response, path)
+      }
+      return response.json() as Promise<CsvImportReport>
+    },
+  )
 }

@@ -1,12 +1,14 @@
 /**
  * Hand-written TypeScript mirror of the backend's Pydantic API schemas
- * (`apps/backend/src/meridian_backend/domain/schemas.py`).
+ * (`apps/backend/src/meridian_backend/domain/schemas/`).
  *
  * No build step / npm package here by design (Phase 1): the frontend imports this file
  * directly via the `@meridian/shared` path alias (see `apps/frontend/tsconfig.app.json`
  * and `vite.config.ts`). If the API surface grows large enough to warrant generation
  * from the backend's OpenAPI schema, that can replace this file without changing the
- * import path consumers use.
+ * import path consumers use. Phase 2 kept this decision as-is (see
+ * docs/IMPLEMENTATION_PLAN.md Phase 2 report for why) — revisit before Phase 3 adds
+ * market data / quant schemas, which would roughly double this file again.
  */
 
 export type Language = 'it' | 'en'
@@ -18,6 +20,13 @@ export interface ApiErrorEnvelope {
     message: string
     details: unknown
   }
+}
+
+export interface Page<T> {
+  items: T[]
+  total: number
+  page: number
+  page_size: number
 }
 
 export interface ComponentStatus {
@@ -75,3 +84,315 @@ export interface UserSettingsUpdate {
 
 export const ALLOWED_CURRENCIES = ['EUR', 'USD', 'GBP', 'CHF'] as const
 export type AllowedCurrency = (typeof ALLOWED_CURRENCIES)[number]
+
+// --- Financial profile / onboarding (Phase 2) ---
+
+export type EmploymentStability = 'stable' | 'variable' | 'unstable'
+export type LossTolerance = 'low' | 'medium' | 'high'
+export type ExperienceLevel = 'none' | 'basic' | 'intermediate' | 'advanced'
+export type DrawdownReaction = 'sell_all' | 'sell_some' | 'do_nothing' | 'buy_more'
+export type ComplexityPreference = 'simple' | 'moderate' | 'advanced'
+export type RiskLevel = 'low' | 'medium' | 'high'
+
+export interface FinancialProfile {
+  base_currency: string
+  country: string | null
+  age_range: string | null
+  employment_stability: EmploymentStability | null
+  net_monthly_income: number | null
+  essential_monthly_expenses: number | null
+  emergency_fund_amount: number | null
+  has_debts: boolean
+  debts_total_amount: number | null
+  debts_avg_rate_pct: number | null
+  initial_capital: number | null
+  monthly_contribution: number | null
+  liquidity_needs_months: number | null
+  horizon_years: number | null
+  loss_tolerance: LossTolerance | null
+  experience_level: ExperienceLevel | null
+  drawdown_reaction: DrawdownReaction | null
+  preferred_asset_classes: string[]
+  prohibited_asset_classes: string[]
+  complexity_preference: ComplexityPreference | null
+  dividend_need: boolean
+  benchmark_preference: string | null
+  completed: boolean
+  updated_at: string
+}
+
+export type FinancialProfileUpdate = Partial<
+  Omit<FinancialProfile, 'updated_at' | 'completed'> & { completed: boolean }
+>
+
+export interface ProfileInconsistency {
+  code: string
+  params: Record<string, string | number>
+}
+
+export interface ProfileSummary {
+  willingness: RiskLevel | null
+  ability: RiskLevel | null
+  required: RiskLevel | null
+  proposed_liquidity_reserve: number | null
+  inconsistencies: ProfileInconsistency[]
+}
+
+export interface FinancialProfileWithSummary extends FinancialProfile {
+  summary: ProfileSummary
+}
+
+export interface Goal {
+  id: number
+  name: string
+  target_amount: number
+  target_date: string | null
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface GoalCreate {
+  name: string
+  target_amount: number
+  target_date?: string | null
+  notes?: string | null
+}
+
+export type GoalUpdate = Partial<GoalCreate>
+
+// --- Portfolios / accounts ---
+
+export interface Portfolio {
+  id: number
+  name: string
+  base_currency: string
+  is_demo: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface PortfolioCreate {
+  name: string
+  base_currency?: string
+}
+
+export interface PortfolioUpdate {
+  name?: string
+}
+
+export interface Account {
+  id: number
+  portfolio_id: number
+  name: string
+  broker: string | null
+  currency: string
+  allow_negative_cash: boolean
+  created_at: string
+  updated_at: string
+}
+
+export interface AccountCreate {
+  name: string
+  broker?: string | null
+  currency?: string
+  allow_negative_cash?: boolean
+}
+
+export interface AccountUpdate {
+  name?: string
+  broker?: string | null
+  allow_negative_cash?: boolean
+}
+
+// --- Instruments ---
+
+export type AssetClass =
+  | 'equity'
+  | 'etf'
+  | 'bond'
+  | 'fund'
+  | 'crypto'
+  | 'cash'
+  | 'commodity'
+  | 'other'
+export type CapabilityStatus = 'full' | 'partial' | 'data_only' | 'unsupported'
+export type IdentifierType = 'ticker' | 'isin'
+
+export interface InstrumentIdentifier {
+  id_type: IdentifierType
+  value: string
+}
+
+export interface Instrument {
+  id: number
+  name: string
+  asset_class: AssetClass
+  capability_status: CapabilityStatus
+  currency: string
+  identifiers: InstrumentIdentifier[]
+  created_at: string
+}
+
+export interface InstrumentCreate {
+  name: string
+  asset_class: AssetClass
+  currency?: string
+  ticker?: string | null
+  isin?: string | null
+}
+
+// --- Positions ---
+
+export interface Position {
+  id: number
+  account_id: number
+  instrument: Instrument
+  quantity: number
+  avg_cost: number
+  currency: string
+  opened_at: string | null
+  notes: string | null
+  created_at: string
+  updated_at: string
+}
+
+export interface PositionCreate {
+  account_id: number
+  instrument_id?: number | null
+  instrument_name?: string
+  asset_class?: AssetClass
+  ticker?: string
+  isin?: string
+  quantity: number
+  avg_price: number
+  fees?: number
+  currency?: string
+  purchase_date?: string
+  notes?: string
+}
+
+export interface PositionUpdate {
+  quantity?: number
+  avg_cost?: number
+  notes?: string
+}
+
+// --- Transactions ---
+
+export type TransactionType = 'buy' | 'sell' | 'dividend' | 'fee' | 'deposit' | 'withdrawal'
+
+export interface Transaction {
+  id: number
+  account_id: number
+  instrument_id: number | null
+  instrument_name: string | null
+  type: TransactionType
+  quantity: number | null
+  price: number | null
+  fees: number
+  currency: string
+  amount: number
+  transacted_at: string
+  broker: string | null
+  notes: string | null
+  created_at: string
+}
+
+export interface TransactionCreate {
+  account_id: number
+  instrument_id?: number | null
+  type: TransactionType
+  quantity?: number | null
+  price?: number | null
+  fees?: number
+  currency?: string
+  amount?: number | null
+  transacted_at: string
+  broker?: string | null
+  notes?: string | null
+}
+
+// --- CSV import ---
+
+export const CSV_TARGET_FIELDS = [
+  'type',
+  'instrument_name',
+  'ticker',
+  'isin',
+  'asset_class',
+  'quantity',
+  'price',
+  'fees',
+  'currency',
+  'amount',
+  'transacted_at',
+  'broker',
+  'notes',
+] as const
+export type CsvTargetField = (typeof CSV_TARGET_FIELDS)[number]
+
+export interface CsvPreviewResponse {
+  headers: string[]
+  sample_rows: Record<string, string>[]
+  suggested_mapping: Record<string, string>
+  row_count: number
+}
+
+export interface CsvRowResult {
+  row_number: number
+  accepted: boolean
+  reason_code: string | null
+  reason_message: string | null
+  raw_row: Record<string, string>
+}
+
+export interface CsvImportReport {
+  dry_run: boolean
+  total_rows: number
+  accepted_count: number
+  rejected_count: number
+  rows: CsvRowResult[]
+}
+
+// --- Dashboard ---
+
+export interface CurrencyAmount {
+  currency: string
+  amount: number
+}
+
+export interface AllocationSlice {
+  label: string
+  value: number
+  currency: string
+  pct: number
+}
+
+export interface GoalProgress {
+  goal_id: number
+  name: string
+  target_amount: number
+  target_date: string | null
+  current_amount: number
+  pct: number
+}
+
+export interface DashboardResponse {
+  portfolio_id: number
+  portfolio_name: string
+  is_demo: boolean
+  base_currency: string
+  has_data: boolean
+  total_invested_by_currency: CurrencyAmount[]
+  current_value_by_currency: CurrencyAmount[]
+  value_basis: string
+  total_in_base_currency: number | null
+  total_in_base_currency_note: string | null
+  cash_by_currency: CurrencyAmount[]
+  allocation_by_asset_class: AllocationSlice[]
+  allocation_by_currency: AllocationSlice[]
+  goal_progress: GoalProgress[]
+  recent_transactions: Transaction[]
+  generated_at: string
+}

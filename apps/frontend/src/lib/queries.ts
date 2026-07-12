@@ -1,33 +1,236 @@
-import type { UserSettingsUpdate } from '@meridian/shared/types'
+import type {
+  AccountCreate,
+  FinancialProfileUpdate,
+  GoalCreate,
+  GoalUpdate,
+  InstrumentCreate,
+  PortfolioCreate,
+  PositionCreate,
+  TransactionCreate,
+  UserSettingsUpdate,
+} from '@meridian/shared/types'
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query'
 
-import { getDiagnostics, getHealth, getSettings, updateSettings } from './api'
+import * as api from './api'
 
 export const queryKeys = {
   health: ['system', 'health'] as const,
   diagnostics: ['system', 'diagnostics'] as const,
   settings: ['setup', 'settings'] as const,
+  profile: ['setup', 'profile'] as const,
+  goals: ['goals'] as const,
+  portfolios: ['portfolios'] as const,
+  portfolio: (id: number) => ['portfolios', id] as const,
+  accounts: (portfolioId: number) => ['portfolios', portfolioId, 'accounts'] as const,
+  dashboard: (portfolioId: number) => ['portfolios', portfolioId, 'dashboard'] as const,
+  positions: (params: { accountId?: number; portfolioId?: number }) =>
+    ['positions', params] as const,
+  transactions: (params: { accountId?: number; portfolioId?: number }) =>
+    ['transactions', params] as const,
 }
 
 export function useHealthQuery() {
-  return useQuery({ queryKey: queryKeys.health, queryFn: getHealth })
+  return useQuery({ queryKey: queryKeys.health, queryFn: api.getHealth })
 }
 
 export function useDiagnosticsQuery(enabled: boolean) {
-  return useQuery({ queryKey: queryKeys.diagnostics, queryFn: getDiagnostics, enabled })
+  return useQuery({ queryKey: queryKeys.diagnostics, queryFn: api.getDiagnostics, enabled })
 }
 
 export function useSettingsQuery() {
-  return useQuery({ queryKey: queryKeys.settings, queryFn: getSettings })
+  return useQuery({ queryKey: queryKeys.settings, queryFn: api.getSettings })
 }
 
 export function useUpdateSettingsMutation() {
   const queryClient = useQueryClient()
   return useMutation({
-    mutationFn: (payload: UserSettingsUpdate) => updateSettings(payload),
+    mutationFn: (payload: UserSettingsUpdate) => api.updateSettings(payload),
     onSuccess: (data) => {
       queryClient.setQueryData(queryKeys.settings, data)
       void queryClient.invalidateQueries({ queryKey: queryKeys.health })
+    },
+  })
+}
+
+// --- Profile / goals ---
+
+export function useProfileQuery() {
+  return useQuery({ queryKey: queryKeys.profile, queryFn: api.getProfile })
+}
+
+export function useUpdateProfileMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: FinancialProfileUpdate) => api.updateProfile(payload),
+    onSuccess: (data) => {
+      queryClient.setQueryData(queryKeys.profile, data)
+    },
+  })
+}
+
+export function useGoalsQuery() {
+  return useQuery({ queryKey: queryKeys.goals, queryFn: api.listGoals })
+}
+
+export function useCreateGoalMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: GoalCreate) => api.createGoal(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.goals })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.profile })
+    },
+  })
+}
+
+export function useUpdateGoalMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ goalId, payload }: { goalId: number; payload: GoalUpdate }) =>
+      api.updateGoal(goalId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.goals })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.profile })
+    },
+  })
+}
+
+export function useDeleteGoalMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (goalId: number) => api.deleteGoal(goalId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.goals })
+      void queryClient.invalidateQueries({ queryKey: queryKeys.profile })
+    },
+  })
+}
+
+// --- Portfolios / accounts ---
+
+export function usePortfoliosQuery() {
+  return useQuery({ queryKey: queryKeys.portfolios, queryFn: () => api.listPortfolios() })
+}
+
+export function usePortfolioQuery(portfolioId: number) {
+  return useQuery({
+    queryKey: queryKeys.portfolio(portfolioId),
+    queryFn: () => api.getPortfolio(portfolioId),
+  })
+}
+
+export function useCreatePortfolioMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: PortfolioCreate) => api.createPortfolio(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.portfolios })
+    },
+  })
+}
+
+export function useDeletePortfolioMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (portfolioId: number) => api.deletePortfolio(portfolioId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.portfolios })
+    },
+  })
+}
+
+export function useAccountsQuery(portfolioId: number) {
+  return useQuery({
+    queryKey: queryKeys.accounts(portfolioId),
+    queryFn: () => api.listAccounts(portfolioId),
+  })
+}
+
+export function useCreateAccountMutation(portfolioId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: AccountCreate) => api.createAccount(portfolioId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.accounts(portfolioId) })
+    },
+  })
+}
+
+export function useDashboardQuery(portfolioId: number) {
+  return useQuery({
+    queryKey: queryKeys.dashboard(portfolioId),
+    queryFn: () => api.getDashboard(portfolioId),
+    enabled: portfolioId > 0,
+  })
+}
+
+export function useResetDemoMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.resetDemo(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries()
+    },
+  })
+}
+
+// --- Instruments ---
+
+export function useSearchInstruments(query: string) {
+  return useQuery({
+    queryKey: ['instruments', query] as const,
+    queryFn: () => api.searchInstruments(query),
+    enabled: query.trim().length >= 2,
+  })
+}
+
+export function useCreateInstrumentMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: InstrumentCreate) => api.createInstrument(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['instruments'] })
+    },
+  })
+}
+
+// --- Positions / transactions ---
+
+export function usePositionsQuery(params: { accountId?: number; portfolioId?: number }) {
+  return useQuery({
+    queryKey: queryKeys.positions(params),
+    queryFn: () => api.listPositions(params),
+    enabled: params.accountId !== undefined || params.portfolioId !== undefined,
+  })
+}
+
+export function useCreatePositionMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: PositionCreate) => api.createPosition(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['positions'] })
+      void queryClient.invalidateQueries({ queryKey: ['portfolios'] })
+    },
+  })
+}
+
+export function useTransactionsQuery(params: { accountId?: number; portfolioId?: number }) {
+  return useQuery({
+    queryKey: queryKeys.transactions(params),
+    queryFn: () => api.listTransactions(params),
+    enabled: params.accountId !== undefined || params.portfolioId !== undefined,
+  })
+}
+
+export function useCreateTransactionMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (payload: TransactionCreate) => api.createTransaction(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['positions'] })
+      void queryClient.invalidateQueries({ queryKey: ['transactions'] })
+      void queryClient.invalidateQueries({ queryKey: ['portfolios'] })
     },
   })
 }
