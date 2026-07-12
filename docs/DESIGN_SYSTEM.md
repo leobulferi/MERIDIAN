@@ -1,4 +1,4 @@
-# Design system (as of Phase 1)
+# Design system (as of Phase 2)
 
 Dark-only in v0.1 (CLAUDE.md §4/§8) — there is no light theme to switch to yet. Tokens
 live in `apps/frontend/src/index.css` as a Tailwind v4 `@theme` block, which turns each
@@ -46,6 +46,11 @@ accessible via `aria-describedby` — used for beginner-glossary-style explanati
 the Low Resource Mode hint in Settings).
 
 All are plain view components with no business logic or data fetching (CLAUDE.md §7).
+
+Phase 2's new screens (onboarding wizard, portfolio list/detail, CSV import) reused this
+set as-is — no new primitives were needed. The dashboard's total-value figure is still
+explicitly "at cost" (no P&L computed yet), so the red/green revisit noted above remains
+deferred to whichever phase first displays a gain/loss.
 
 ## Logo
 
