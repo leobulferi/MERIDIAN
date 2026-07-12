@@ -28,6 +28,16 @@ from meridian_backend.domain.schemas.instrument import (
     InstrumentIdentifierRead,
     InstrumentRead,
 )
+from meridian_backend.domain.schemas.market_data import (
+    CacheStatsSchema,
+    HistorySchema,
+    InstrumentSearchResultSchema,
+    OhlcvBarSchema,
+    ProvenanceSchema,
+    ProviderConfigurationUpdate,
+    ProviderStatusSchema,
+    QuoteSchema,
+)
 from meridian_backend.domain.schemas.pagination import Page
 from meridian_backend.domain.schemas.portfolio import (
     AccountCreate,
@@ -37,7 +47,12 @@ from meridian_backend.domain.schemas.portfolio import (
     PortfolioRead,
     PortfolioUpdate,
 )
-from meridian_backend.domain.schemas.position import PositionCreate, PositionRead, PositionUpdate
+from meridian_backend.domain.schemas.position import (
+    PositionCreate,
+    PositionRead,
+    PositionUpdate,
+    PositionValuation,
+)
 from meridian_backend.domain.schemas.profile import (
     FinancialProfileRead,
     FinancialProfileUpdate,
@@ -56,6 +71,7 @@ __all__ = [
     "AccountRead",
     "AccountUpdate",
     "AllocationSlice",
+    "CacheStatsSchema",
     "ComponentStatus",
     "CsvImportReport",
     "CsvPreviewResponse",
@@ -72,10 +88,13 @@ __all__ = [
     "GoalRead",
     "GoalUpdate",
     "HealthResponse",
+    "HistorySchema",
     "InstrumentCreate",
     "InstrumentIdentifierRead",
     "InstrumentRead",
+    "InstrumentSearchResultSchema",
     "NetworkUrls",
+    "OhlcvBarSchema",
     "Page",
     "PortfolioCreate",
     "PortfolioRead",
@@ -83,8 +102,13 @@ __all__ = [
     "PositionCreate",
     "PositionRead",
     "PositionUpdate",
+    "PositionValuation",
     "ProfileInconsistency",
     "ProfileSummary",
+    "ProviderConfigurationUpdate",
+    "ProviderStatusSchema",
+    "ProvenanceSchema",
+    "QuoteSchema",
     "TransactionCreate",
     "TransactionRead",
     "UserSettingsRead",

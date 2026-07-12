@@ -1,0 +1,64 @@
+{
+  "instruments": [
+    {
+      "symbol": "AAPL",
+      "name": "Apple Inc.",
+      "asset_class": "equity",
+      "currency": "USD"
+    },
+    {
+      "symbol": "MSFT",
+      "name": "Microsoft Corporation",
+      "asset_class": "equity",
+      "currency": "USD"
+    },
+    {
+      "symbol": "GOOGL",
+      "name": "Alphabet Inc. Class A",
+      "asset_class": "equity",
+      "currency": "USD"
+    },
+    {
+      "symbol": "AMZN",
+      "name": "Amazon.com Inc.",
+      "asset_class": "equity",
+      "currency": "USD"
+    },
+    {
+      "symbol": "TSLA",
+      "name": "Tesla Inc.",
+      "asset_class": "equity",
+      "currency": "USD"
+    },
+    {
+      "symbol": "NVDA",
+      "name": "NVIDIA Corporation",
+      "asset_class": "equity",
+      "currency": "USD"
+    },
+    {
+      "symbol": "IWDA",
+      "name": "iShares Core MSCI World UCITS ETF",
+      "asset_class": "etf",
+      "currency": "EUR"
+    },
+    {
+      "symbol": "VWCE",
+      "name": "Vanguard FTSE All-World UCITS ETF",
+      "asset_class": "etf",
+      "currency": "EUR"
+    },
+    {
+      "symbol": "EIMI",
+      "name": "iShares Core MSCI EM IMI UCITS ETF",
+      "asset_class": "etf",
+      "currency": "USD"
+    },
+    {
+      "symbol": "AGGH",
+      "name": "iShares Core Global Aggregate Bond UCITS ETF",
+      "asset_class": "bond",
+      "currency": "EUR"
+    }
+  ]
+}

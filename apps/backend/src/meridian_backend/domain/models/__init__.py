@@ -23,6 +23,13 @@ from meridian_backend.domain.models.instrument import (
     Instrument,
     InstrumentIdentifier,
 )
+from meridian_backend.domain.models.market_data import (
+    MarketDataPoint,
+    MarketDataType,
+    ProviderConfiguration,
+    ProviderHealth,
+    ProviderStatus,
+)
 from meridian_backend.domain.models.portfolio import Account, Portfolio
 from meridian_backend.domain.models.position import Position
 from meridian_backend.domain.models.profile import (
@@ -56,8 +63,13 @@ __all__ = [
     "InstrumentIdentifier",
     "Language",
     "LossTolerance",
+    "MarketDataPoint",
+    "MarketDataType",
     "Portfolio",
     "Position",
+    "ProviderConfiguration",
+    "ProviderHealth",
+    "ProviderStatus",
     "RiskLevel",
     "Theme",
     "Transaction",

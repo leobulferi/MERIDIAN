@@ -5,8 +5,10 @@ from meridian_backend.api.v1 import (
     demo,
     goals,
     instruments,
+    market_data,
     portfolios,
     positions,
+    providers,
     setup,
     system,
     transactions,
@@ -23,3 +25,5 @@ api_router.include_router(positions.router)
 api_router.include_router(transactions.router)
 api_router.include_router(csv_import.router)
 api_router.include_router(demo.router)
+api_router.include_router(market_data.router)
+api_router.include_router(providers.router)

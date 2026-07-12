@@ -32,6 +32,12 @@ class Settings(BaseSettings):
     allowed_origins_csv: str = Field(
         default=DEFAULT_ALLOWED_ORIGINS, validation_alias="MERIDIAN_ALLOWED_ORIGINS"
     )
+    alpha_vantage_api_key: str | None = Field(
+        default=None, validation_alias="MERIDIAN_ALPHA_VANTAGE_API_KEY"
+    )
+    """Optional env-var fallback. The primary way to configure this key is the Settings
+    → Providers UI (backend-stored in `ProviderConfiguration`, per CLAUDE.md §6/Phase 3
+    §6) — this only matters if no key has been saved there yet."""
 
     @property
     def allowed_origins(self) -> list[str]:
