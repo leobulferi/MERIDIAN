@@ -1,0 +1,61 @@
+{
+  "portfolio_name": "Demo Portfolio",
+  "base_currency": "EUR",
+  "account": {
+    "name": "Demo Brokerage",
+    "broker": "Scalable Capital",
+    "currency": "EUR"
+  },
+  "transactions": [
+    {
+      "type": "deposit",
+      "amount": 10000,
+      "currency": "EUR",
+      "transacted_at": "2025-01-02",
+      "notes": "Initial deposit"
+    },
+    {
+      "type": "buy",
+      "instrument_name": "iShares Core MSCI World UCITS ETF",
+      "isin": "IE00B4L5Y983",
+      "asset_class": "etf",
+      "quantity": 50,
+      "price": 90.0,
+      "fees": 1.5,
+      "currency": "EUR",
+      "transacted_at": "2025-01-10",
+      "broker": "Scalable Capital"
+    },
+    {
+      "type": "buy",
+      "instrument_name": "Apple Inc.",
+      "ticker": "AAPL",
+      "asset_class": "equity",
+      "quantity": 5,
+      "price": 180.0,
+      "fees": 1.0,
+      "currency": "EUR",
+      "transacted_at": "2025-02-05",
+      "broker": "Scalable Capital"
+    },
+    {
+      "type": "buy",
+      "instrument_name": "iShares Core MSCI World UCITS ETF",
+      "isin": "IE00B4L5Y983",
+      "asset_class": "etf",
+      "quantity": 10,
+      "price": 96.5,
+      "fees": 1.0,
+      "currency": "EUR",
+      "transacted_at": "2025-05-20",
+      "broker": "Scalable Capital"
+    },
+    {
+      "type": "dividend",
+      "amount": 32.1,
+      "currency": "EUR",
+      "transacted_at": "2025-06-15",
+      "notes": "ETF distribution"
+    }
+  ]
+}
