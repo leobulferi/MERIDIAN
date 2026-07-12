@@ -1,5 +1,5 @@
 import { fireEvent, screen, waitFor } from '@testing-library/react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import * as api from '../lib/api'
 import { renderWithProviders } from '../test/renderWithProviders'
@@ -36,6 +36,15 @@ const BASE_DIAGNOSTICS = {
 }
 
 describe('SettingsPage', () => {
+  beforeEach(() => {
+    // SettingsPage always renders <ProvidersSection>, which fires its own queries —
+    // its behavior has its own dedicated test file (ProvidersSection.test.tsx). Keep
+    // it pending here so it never touches the network or adds extra checkboxes,
+    // isolating these tests to SettingsPage's own fields.
+    vi.spyOn(api, 'listProviders').mockReturnValue(new Promise(() => {}))
+    vi.spyOn(api, 'getCacheStats').mockReturnValue(new Promise(() => {}))
+  })
+
   afterEach(() => {
     vi.restoreAllMocks()
   })
