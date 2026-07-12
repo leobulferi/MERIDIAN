@@ -102,6 +102,20 @@ def get_instrument(session: Session, instrument_id: int) -> Instrument:
     return instrument
 
 
+def get_ticker_symbol(session: Session, instrument_id: int) -> str | None:
+    """Market-data lookups need a ticker (e.g. "AAPL"), not our internal instrument id —
+    an instrument entered manually or via CSV without one simply has no lookup key, which
+    valuation must report honestly rather than guessing.
+    """
+    identifier = session.exec(
+        select(InstrumentIdentifier).where(
+            InstrumentIdentifier.instrument_id == instrument_id,
+            InstrumentIdentifier.id_type == IdentifierType.TICKER,
+        )
+    ).first()
+    return identifier.value if identifier else None
+
+
 def search_instruments(
     session: Session, query: str | None, page: int, page_size: int
 ) -> tuple[list[Instrument], int]:

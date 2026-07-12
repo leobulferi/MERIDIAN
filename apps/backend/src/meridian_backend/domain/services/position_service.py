@@ -12,6 +12,7 @@ from sqlmodel import Session, select
 
 from meridian_backend.domain.models import AssetClass, AuditEvent, Position
 from meridian_backend.domain.schemas.position import PositionCreate, PositionRead, PositionUpdate
+from meridian_backend.domain.services import valuation_service
 from meridian_backend.domain.services.instrument_service import (
     find_or_create_instrument,
     get_instrument,
@@ -34,6 +35,7 @@ def to_position_read(session: Session, position: Position) -> PositionRead:
         notes=position.notes,
         created_at=position.created_at,
         updated_at=position.updated_at,
+        valuation=valuation_service.value_position(session, position),
     )
 
 

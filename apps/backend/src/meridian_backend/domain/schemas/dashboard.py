@@ -37,8 +37,12 @@ class DashboardResponse(BaseModel):
 
     total_invested_by_currency: list[CurrencyAmount]
     current_value_by_currency: list[CurrencyAmount]
+    total_unrealized_pnl_by_currency: list[CurrencyAmount]
     value_basis: str
-    """Always "at_cost_awaiting_market_data" in v0.1 — no live prices until Phase 3."""
+    """"market_price" if every position has a live/cached/demo price, "partial_market_price"
+    if some do and some fall back to cost, "at_cost_awaiting_market_data" if none do."""
+    positions_with_market_data: int
+    positions_without_market_data: int
 
     total_in_base_currency: float | None
     total_in_base_currency_note: str | None

@@ -44,3 +44,11 @@ def create_instrument_route(
     session.commit()
     session.refresh(instrument)
     return instrument_service.to_instrument_read(session, instrument)
+
+
+@router.get("/{instrument_id}", response_model=InstrumentRead)
+def get_instrument_route(
+    instrument_id: int, session: Session = Depends(get_session)
+) -> InstrumentRead:
+    instrument = instrument_service.get_instrument(session, instrument_id)
+    return instrument_service.to_instrument_read(session, instrument)

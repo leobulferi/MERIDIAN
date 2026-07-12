@@ -5,6 +5,20 @@ from datetime import date, datetime
 from pydantic import BaseModel, field_validator
 
 from meridian_backend.domain.schemas.instrument import InstrumentRead
+from meridian_backend.domain.schemas.market_data import ProvenanceSchema
+
+
+class PositionValuation(BaseModel):
+    """Never fabricated: `market_price`/`market_value`/`unrealized_pnl` are all `None`
+    together with a `not_computable_reason` when no price is available — CLAUDE.md §1/§6.
+    """
+
+    market_price: float | None = None
+    market_value: float | None = None
+    unrealized_pnl: float | None = None
+    unrealized_pnl_pct: float | None = None
+    provenance: ProvenanceSchema | None = None
+    not_computable_reason: str | None = None
 
 
 class PositionRead(BaseModel):
@@ -18,6 +32,7 @@ class PositionRead(BaseModel):
     notes: str | None
     created_at: datetime
     updated_at: datetime
+    valuation: PositionValuation
 
 
 class PositionCreate(BaseModel):

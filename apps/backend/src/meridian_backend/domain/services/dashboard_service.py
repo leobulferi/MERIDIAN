@@ -1,6 +1,8 @@
-"""Dashboard aggregation (Home v1). No market data exists until Phase 3, so
-"current value" is always cost basis, honestly labeled (`value_basis`) — CLAUDE.md §1/§4:
-never fabricate a number the system doesn't actually have.
+"""Dashboard aggregation (Home v1). "Current value" uses real market prices where
+available (Phase 3) via `valuation_service.value_position` — falling back to cost basis,
+per-position, only when no price is computable, and always reflected honestly in
+`value_basis`/`positions_without_market_data` rather than silently blended in as if equal
+(CLAUDE.md §1/§4: never fabricate a number the system doesn't actually have).
 
 Currency handling: totals/allocation charts that need a single comparable number only sum
 amounts already in the portfolio's `base_currency`. Amounts in other currencies are never
@@ -32,6 +34,7 @@ from meridian_backend.domain.schemas.dashboard import (
     DashboardResponse,
     GoalProgress,
 )
+from meridian_backend.domain.services import valuation_service
 from meridian_backend.domain.services.portfolio_service import list_accounts
 from meridian_backend.domain.services.transaction_service import to_transaction_read
 
@@ -69,15 +72,42 @@ def build_dashboard(session: Session, portfolio: Portfolio) -> DashboardResponse
     )
 
     invested_by_currency: dict[str, float] = defaultdict(float)
+    current_value_by_currency: dict[str, float] = defaultdict(float)
+    unrealized_pnl_by_currency: dict[str, float] = defaultdict(float)
+    position_values: dict[int, float] = {}  # position.id -> its current value, computed once
+    positions_with_market_data = 0
+    positions_without_market_data = 0
+
     for position in positions:
-        invested_by_currency[position.currency] += position.quantity * position.avg_cost
+        cost_basis = position.quantity * position.avg_cost
+        invested_by_currency[position.currency] += cost_basis
+
+        valuation = valuation_service.value_position(session, position)
+        if valuation.market_value is not None:
+            positions_with_market_data += 1
+            current_value_by_currency[position.currency] += valuation.market_value
+            unrealized_pnl_by_currency[position.currency] += valuation.unrealized_pnl or 0.0
+            position_values[position.id] = valuation.market_value  # type: ignore[index]
+        else:
+            positions_without_market_data += 1
+            # Honest fallback: this position's contribution to "current value" is its
+            # cost basis, not a fabricated market price.
+            current_value_by_currency[position.currency] += cost_basis
+            position_values[position.id] = cost_basis  # type: ignore[index]
+
+    if positions_with_market_data == 0:
+        value_basis = "at_cost_awaiting_market_data"
+    elif positions_without_market_data == 0:
+        value_basis = "market_price"
+    else:
+        value_basis = "partial_market_price"
 
     cash_by_currency: dict[str, float] = defaultdict(float)
     for cash in cash_balances:
         cash_by_currency[cash.currency] += cash.balance
 
     base = portfolio.base_currency
-    other_currencies = (set(invested_by_currency) | set(cash_by_currency)) - {base}
+    other_currencies = (set(current_value_by_currency) | set(cash_by_currency)) - {base}
     total_in_base_currency: float | None
     total_in_base_note: str | None
     if other_currencies:
@@ -88,47 +118,46 @@ def build_dashboard(session: Session, portfolio: Portfolio) -> DashboardResponse
             "is not available in v0.1, so a single total cannot be shown honestly."
         )
     else:
-        total_in_base_currency = invested_by_currency.get(base, 0.0) + cash_by_currency.get(
+        total_in_base_currency = current_value_by_currency.get(base, 0.0) + cash_by_currency.get(
             base, 0.0
         )
         total_in_base_note = None
 
     asset_class_totals: dict[str, float] = defaultdict(float)
-    base_currency_invested_total = invested_by_currency.get(base, 0.0)
+    base_currency_value_total = current_value_by_currency.get(base, 0.0)
     for position in positions:
         if position.currency != base:
             continue
         instrument = session.get(Instrument, position.instrument_id)
         label = instrument.asset_class.value if instrument else "other"
-        asset_class_totals[label] += position.quantity * position.avg_cost
+        asset_class_totals[label] += position_values[position.id]  # type: ignore[index]
 
     allocation_by_asset_class = [
         AllocationSlice(
             label=label,
             value=value,
             currency=base,
-            pct=(value / base_currency_invested_total * 100)
-            if base_currency_invested_total
-            else 0.0,
+            pct=(value / base_currency_value_total * 100) if base_currency_value_total else 0.0,
         )
         for label, value in sorted(asset_class_totals.items())
     ]
 
-    total_value_all = sum(invested_by_currency.values()) + sum(cash_by_currency.values())
+    total_value_all = sum(current_value_by_currency.values()) + sum(cash_by_currency.values())
     allocation_by_currency = [
         AllocationSlice(
             label=currency,
-            value=invested_by_currency.get(currency, 0.0) + cash_by_currency.get(currency, 0.0),
+            value=current_value_by_currency.get(currency, 0.0)
+            + cash_by_currency.get(currency, 0.0),
             currency=currency,
             pct=(
-                (invested_by_currency.get(currency, 0.0) + cash_by_currency.get(currency, 0.0))
+                (current_value_by_currency.get(currency, 0.0) + cash_by_currency.get(currency, 0.0))
                 / total_value_all
                 * 100
             )
             if total_value_all
             else 0.0,
         )
-        for currency in sorted(set(invested_by_currency) | set(cash_by_currency))
+        for currency in sorted(set(current_value_by_currency) | set(cash_by_currency))
     ]
 
     user = get_or_create_user(session)
@@ -161,9 +190,16 @@ def build_dashboard(session: Session, portfolio: Portfolio) -> DashboardResponse
             CurrencyAmount(currency=c, amount=v) for c, v in sorted(invested_by_currency.items())
         ],
         current_value_by_currency=[
-            CurrencyAmount(currency=c, amount=v) for c, v in sorted(invested_by_currency.items())
+            CurrencyAmount(currency=c, amount=v)
+            for c, v in sorted(current_value_by_currency.items())
         ],
-        value_basis="at_cost_awaiting_market_data",
+        total_unrealized_pnl_by_currency=[
+            CurrencyAmount(currency=c, amount=v)
+            for c, v in sorted(unrealized_pnl_by_currency.items())
+        ],
+        value_basis=value_basis,
+        positions_with_market_data=positions_with_market_data,
+        positions_without_market_data=positions_without_market_data,
         total_in_base_currency=total_in_base_currency,
         total_in_base_currency_note=total_in_base_note,
         cash_by_currency=[
