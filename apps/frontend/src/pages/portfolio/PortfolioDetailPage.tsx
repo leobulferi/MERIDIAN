@@ -3,6 +3,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
+import { ProvenanceBadge } from '../../components/ProvenanceBadge'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
 import { Card } from '../../components/ui/Card'
@@ -397,7 +398,9 @@ export function PortfolioDetailPage() {
                   <th className="py-1 pr-3">{t('portfolio.assetClassLabel')}</th>
                   <th className="py-1 pr-3">{t('portfolio.quantity')}</th>
                   <th className="py-1 pr-3">{t('portfolio.avgCost')}</th>
-                  <th className="py-1">{t('portfolio.currentValueAtCost')}</th>
+                  <th className="py-1 pr-3">{t('provenance.marketValue')}</th>
+                  <th className="py-1 pr-3">{t('provenance.unrealizedPnl')}</th>
+                  <th className="py-1">{t('provenance.freshness')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -415,10 +418,40 @@ export function PortfolioDetailPage() {
                     <td className="py-1.5 pr-3">
                       {formatNumber(position.avg_cost, language, { maximumFractionDigits: 2 })}
                     </td>
+                    <td className="py-1.5 pr-3">
+                      {position.valuation.market_value !== null ? (
+                        formatNumber(position.valuation.market_value, language, {
+                          maximumFractionDigits: 2,
+                        })
+                      ) : (
+                        <span
+                          className="text-text-faint"
+                          title={
+                            position.valuation.not_computable_reason
+                              ? t(
+                                  `provenance.notComputableReason_${position.valuation.not_computable_reason.split(':')[0]}`,
+                                )
+                              : undefined
+                          }
+                        >
+                          {t('provenance.notComputable')}
+                        </span>
+                      )}
+                    </td>
+                    <td className="py-1.5 pr-3">
+                      {position.valuation.unrealized_pnl !== null
+                        ? formatNumber(position.valuation.unrealized_pnl, language, {
+                            maximumFractionDigits: 2,
+                            signDisplay: 'always',
+                          })
+                        : '—'}
+                    </td>
                     <td className="py-1.5">
-                      {formatNumber(position.quantity * position.avg_cost, language, {
-                        maximumFractionDigits: 2,
-                      })}
+                      {position.valuation.provenance ? (
+                        <ProvenanceBadge freshness={position.valuation.provenance.freshness} />
+                      ) : (
+                        '—'
+                      )}
                     </td>
                   </tr>
                 ))}

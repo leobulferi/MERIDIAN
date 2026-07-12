@@ -3,6 +3,8 @@ import type {
   AccountCreate,
   AccountUpdate,
   ApiErrorEnvelope,
+  CacheStats,
+  ConnectionTestResult,
   CsvImportReport,
   CsvPreviewResponse,
   DashboardResponse,
@@ -13,8 +15,10 @@ import type {
   GoalCreate,
   GoalUpdate,
   HealthResponse,
+  History,
   Instrument,
   InstrumentCreate,
+  InstrumentSearchResult,
   Page,
   Portfolio,
   PortfolioCreate,
@@ -22,6 +26,9 @@ import type {
   Position,
   PositionCreate,
   PositionUpdate,
+  ProviderConfigurationUpdate,
+  ProviderStatus,
+  Quote,
   Transaction,
   TransactionCreate,
   UserSettings,
@@ -294,4 +301,51 @@ export function importCsv(
       return response.json() as Promise<CsvImportReport>
     },
   )
+}
+
+// --- Market data (Phase 3) ---
+
+export function getQuote(symbol: string, currency = 'USD'): Promise<Quote> {
+  const search = new URLSearchParams({ symbol, currency })
+  return request<Quote>(`/api/v1/market-data/quote?${search.toString()}`)
+}
+
+export function getHistory(symbol: string, currency = 'USD', days = 90): Promise<History> {
+  const search = new URLSearchParams({ symbol, currency, days: String(days) })
+  return request<History>(`/api/v1/market-data/history?${search.toString()}`)
+}
+
+export function searchMarketInstruments(query: string): Promise<InstrumentSearchResult[]> {
+  const search = new URLSearchParams({ q: query })
+  return request<InstrumentSearchResult[]>(`/api/v1/market-data/search?${search.toString()}`)
+}
+
+// --- Providers (Phase 3) ---
+
+export function listProviders(): Promise<ProviderStatus[]> {
+  return request<ProviderStatus[]>('/api/v1/providers')
+}
+
+export function updateProviderConfiguration(
+  providerName: string,
+  payload: ProviderConfigurationUpdate,
+): Promise<ProviderStatus> {
+  return request<ProviderStatus>(`/api/v1/providers/${providerName}/configuration`, {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  })
+}
+
+export function testProviderConnection(providerName: string): Promise<ConnectionTestResult> {
+  return request<ConnectionTestResult>(`/api/v1/providers/${providerName}/test`, {
+    method: 'POST',
+  })
+}
+
+export function getCacheStats(): Promise<CacheStats> {
+  return request<CacheStats>('/api/v1/providers/cache/stats')
+}
+
+export function clearCache(): Promise<{ cleared: number }> {
+  return request<{ cleared: number }>('/api/v1/providers/cache/clear', { method: 'POST' })
 }

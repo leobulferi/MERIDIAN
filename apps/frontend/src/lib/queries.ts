@@ -6,6 +6,7 @@ import type {
   InstrumentCreate,
   PortfolioCreate,
   PositionCreate,
+  ProviderConfigurationUpdate,
   TransactionCreate,
   UserSettingsUpdate,
 } from '@meridian/shared/types'
@@ -231,6 +232,76 @@ export function useCreateTransactionMutation() {
       void queryClient.invalidateQueries({ queryKey: ['positions'] })
       void queryClient.invalidateQueries({ queryKey: ['transactions'] })
       void queryClient.invalidateQueries({ queryKey: ['portfolios'] })
+    },
+  })
+}
+
+// --- Market data (Phase 3) ---
+
+export function useQuoteQuery(symbol: string, currency = 'USD') {
+  return useQuery({
+    queryKey: ['market-data', 'quote', symbol, currency] as const,
+    queryFn: () => api.getQuote(symbol, currency),
+    enabled: symbol.trim().length > 0,
+    retry: false,
+  })
+}
+
+export function useHistoryQuery(symbol: string, currency = 'USD', days = 90) {
+  return useQuery({
+    queryKey: ['market-data', 'history', symbol, currency, days] as const,
+    queryFn: () => api.getHistory(symbol, currency, days),
+    enabled: symbol.trim().length > 0,
+    retry: false,
+  })
+}
+
+export function useSearchMarketInstruments(query: string) {
+  return useQuery({
+    queryKey: ['market-data', 'search', query] as const,
+    queryFn: () => api.searchMarketInstruments(query),
+    enabled: query.trim().length >= 1,
+  })
+}
+
+// --- Providers (Phase 3) ---
+
+export function useProvidersQuery() {
+  return useQuery({ queryKey: ['providers'] as const, queryFn: api.listProviders })
+}
+
+export function useUpdateProviderConfigurationMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({
+      providerName,
+      payload,
+    }: {
+      providerName: string
+      payload: ProviderConfigurationUpdate
+    }) => api.updateProviderConfiguration(providerName, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['providers'] })
+    },
+  })
+}
+
+export function useTestProviderConnectionMutation() {
+  return useMutation({
+    mutationFn: (providerName: string) => api.testProviderConnection(providerName),
+  })
+}
+
+export function useCacheStatsQuery() {
+  return useQuery({ queryKey: ['providers', 'cache-stats'] as const, queryFn: api.getCacheStats })
+}
+
+export function useClearCacheMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.clearCache(),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['providers'] })
     },
   })
 }

@@ -90,7 +90,20 @@ function PortfolioDashboardSection() {
             ) : (
               <p className="text-sm text-warning">{t('home.mixedCurrencyNote')}</p>
             )}
-            <p className="text-xs text-text-faint">{t('home.totalValueNote')}</p>
+            <p className="text-xs text-text-faint">
+              {t(`provenance.valueBasis_${dashboard.value_basis}`)}
+            </p>
+            {dashboard.total_unrealized_pnl_by_currency.length > 0 && (
+              <p className="mt-1 text-sm text-text-muted">
+                {t('provenance.unrealizedPnl')}:{' '}
+                {dashboard.total_unrealized_pnl_by_currency.map((pnl, i) => (
+                  <span key={pnl.currency}>
+                    {i > 0 && ', '}
+                    {formatCurrency(pnl.amount, language, pnl.currency)}
+                  </span>
+                ))}
+              </p>
+            )}
           </div>
 
           <div className="grid grid-cols-2 gap-3 text-sm">

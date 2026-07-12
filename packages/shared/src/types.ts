@@ -6,9 +6,10 @@
  * directly via the `@meridian/shared` path alias (see `apps/frontend/tsconfig.app.json`
  * and `vite.config.ts`). If the API surface grows large enough to warrant generation
  * from the backend's OpenAPI schema, that can replace this file without changing the
- * import path consumers use. Phase 2 kept this decision as-is (see
- * docs/IMPLEMENTATION_PLAN.md Phase 2 report for why) — revisit before Phase 3 adds
- * market data / quant schemas, which would roughly double this file again.
+ * import path consumers use. Phases 2 and 3 both kept this decision as-is (see
+ * docs/IMPLEMENTATION_PLAN.md phase reports for why) — this file is now ~470 lines
+ * covering the full v0.1 domain + market-data surface; revisit before Phase 4 adds the
+ * decision engine's output schema.
  */
 
 export type Language = 'it' | 'en'
@@ -242,7 +243,95 @@ export interface InstrumentCreate {
   isin?: string | null
 }
 
+// --- Market data / provenance (Phase 3) ---
+
+export type FreshnessCategory = 'realtime' | 'delayed' | 'eod' | 'cached' | 'demo' | 'simulated'
+export type SourceType = 'api' | 'cache' | 'fixture'
+
+export interface Provenance {
+  provider: string
+  source_type: SourceType
+  symbol: string
+  market_timestamp: string | null
+  retrieved_at: string
+  freshness: FreshnessCategory
+  known_delay_seconds: number | null
+  quality_score: number
+  error: string | null
+}
+
+export interface Quote {
+  symbol: string
+  price: number
+  currency: string
+  previous_close: number | null
+  change_pct: number | null
+  provenance: Provenance
+}
+
+export interface OhlcvBar {
+  trading_date: string
+  open: number
+  high: number
+  low: number
+  close: number
+  volume: number
+}
+
+export interface History {
+  symbol: string
+  currency: string
+  bars: OhlcvBar[]
+  provenance: Provenance
+}
+
+export interface InstrumentSearchResult {
+  symbol: string
+  name: string
+  asset_class: string
+  currency: string
+  provenance: Provenance
+}
+
+export interface ProviderStatus {
+  provider_name: string
+  enabled: boolean
+  has_api_key: boolean
+  status: 'ok' | 'degraded' | 'error' | 'unknown'
+  last_success_at: string | null
+  last_error_at: string | null
+  last_error_message: string | null
+  requests_today: number
+  daily_quota: number | null
+  quota_reset_at: string | null
+}
+
+export interface ProviderConfigurationUpdate {
+  api_key?: string | null
+  enabled?: boolean
+}
+
+export interface CacheStats {
+  total_points: number
+  oldest_retrieved_at: string | null
+  newest_retrieved_at: string | null
+}
+
+export interface ConnectionTestResult {
+  ok: boolean
+  message: string
+}
+
 // --- Positions ---
+
+export interface PositionValuation {
+  market_price: number | null
+  market_value: number | null
+  unrealized_pnl: number | null
+  unrealized_pnl_pct: number | null
+  provenance: Provenance | null
+  not_computable_reason: string | null
+}
 
 export interface Position {
   id: number
@@ -255,6 +344,7 @@ export interface Position {
   notes: string | null
   created_at: string
   updated_at: string
+  valuation: PositionValuation
 }
 
 export interface PositionCreate {
@@ -386,7 +476,10 @@ export interface DashboardResponse {
   has_data: boolean
   total_invested_by_currency: CurrencyAmount[]
   current_value_by_currency: CurrencyAmount[]
-  value_basis: string
+  total_unrealized_pnl_by_currency: CurrencyAmount[]
+  value_basis: 'market_price' | 'partial_market_price' | 'at_cost_awaiting_market_data'
+  positions_with_market_data: number
+  positions_without_market_data: number
   total_in_base_currency: number | null
   total_in_base_currency_note: string | null
   cash_by_currency: CurrencyAmount[]

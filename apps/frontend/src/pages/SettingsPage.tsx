@@ -4,19 +4,20 @@ import { useEffect, useState } from 'react'
 import { useTranslation } from 'react-i18next'
 
 import { Badge } from '../components/ui/Badge'
+import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { ErrorState } from '../components/ui/ErrorState'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Select } from '../components/ui/Select'
 import { Skeleton } from '../components/ui/Skeleton'
 import { Tooltip } from '../components/ui/Tooltip'
-import { Button } from '../components/ui/Button'
 import {
   useDiagnosticsQuery,
   useResetDemoMutation,
   useSettingsQuery,
   useUpdateSettingsMutation,
 } from '../lib/queries'
+import { ProvidersSection } from './ProvidersSection'
 
 interface FormState {
   language: Language
@@ -232,6 +233,8 @@ export function SettingsPage() {
           )}
         </div>
       </Card>
+
+      <ProvidersSection />
     </>
   )
 }

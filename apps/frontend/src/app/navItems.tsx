@@ -13,7 +13,7 @@ export interface NavItem {
 export const NAV_ITEMS: NavItem[] = [
   { to: '/', labelKey: 'nav.home', Icon: HomeIcon, implemented: true },
   { to: '/portfolio', labelKey: 'nav.portfolio', Icon: PortfolioIcon, implemented: true },
-  { to: '/markets', labelKey: 'nav.markets', Icon: MarketsIcon, implemented: false },
+  { to: '/markets', labelKey: 'nav.markets', Icon: MarketsIcon, implemented: true },
   { to: '/learn', labelKey: 'nav.learn', Icon: LearnIcon, implemented: false },
   { to: '/settings', labelKey: 'nav.settings', Icon: SettingsIcon, implemented: true },
 ]
