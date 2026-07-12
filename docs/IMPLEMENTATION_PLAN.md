@@ -560,3 +560,227 @@ and fixed during hand/browser verification (detailed above) before this report w
 written: a CLI-only `DetachedInstanceError` in `scripts/reset_demo.sh`, a spurious
 dashboard request when no portfolio exists yet, and demo-goal duplication on repeated
 resets.
+
+---
+
+## Phase 3 — Data Platform: Provider Abstraction, One Verified Source, Provenance, Freshness
+
+### Assumptions
+
+- Gate satisfied at session start: `phase-2-complete` tag existed, `bash scripts/test.sh`
+  passed (55 backend + 26 frontend tests, ruff/mypy/eslint/prettier all clean) — verified
+  before starting any Phase 3 work, per `CLAUDE.md` §10.
+- Target machine's disk (a constrained sandbox scratch volume, not the actual 2019
+  MacBook) hit `ENOSPC` twice during this phase (once before Phase 3 started, once mid-
+  Phase-3); both times resolved via `npm cache clean --force`, recovering ~1–2 GB. Noted
+  here since it interrupted the session but is host-machine state, not a project defect.
+
+### Decisions
+
+- **Provider verification protocol followed literally** (`CLAUDE.md`'s explicit
+  requirement): Stooq was tried first (a well-known no-key CSV endpoint) and live-tested
+  — it now serves a JavaScript proof-of-work bot-verification challenge instead of CSV
+  data. Meridian does not solve anti-bot challenges to reach data (that's circumventing a
+  site's protection, not "using a documented API" — `CLAUDE.md` §6). **Alpha Vantage**
+  was then read from its current official documentation (three pages fetched this
+  session), live-tested with real network calls (`GLOBAL_QUOTE` and
+  `TIME_SERIES_DAILY_ADJUSTED` for `IBM`, using Alpha Vantage's own publicly documented
+  `apikey=demo` test key), and adopted as the one verified real provider. Frankfurter
+  (ECB-backed FX rates, no key required) was also live-tested and confirmed working, but
+  deliberately **not implemented** — it's a strong candidate for a future FX-conversion
+  feature (it would resolve the Phase 2 "mixed currency" dashboard limitation) but is out
+  of this phase's asset-class scope. All three findings are recorded with exact
+  requests/responses in `docs/DATA_PROVIDERS.md`.
+- **Provider abstraction is a `typing.Protocol`**, not an ABC — `MarketDataProvider` in
+  `providers/base.py`. `DemoProvider` and `AlphaVantageProvider` both satisfy it
+  structurally. Capability slots for intraday/fundamentals/dividends/news/macro are
+  declared as protocol methods that raise `NotImplementedError` on every provider,
+  matching the phase's "declare but do not implement" instruction — verified by a direct
+  test (`test_demo_provider_capability_slots_are_not_implemented`).
+- **Fallback chain lives in `market_data_service.py`**, not a separate "registry" module
+  — given the chain's logic (quota check → real provider → cache → demo) is tightly
+  coupled to the cache table and quota bookkeeping, keeping it as one service module was
+  more coherent than splitting a thin registry from a "cache service"; `providers/`
+  stays pure adapters with zero DB dependency (`CLAUDE.md` §4: provider adapters ≠
+  business logic).
+- **Quota default (25/day) is a Python constant** (`DEFAULT_DAILY_QUOTA`), not stored in
+  the DB until the user overrides it — avoids a migration/seed step just to persist a
+  number that's already documented and could change if Alpha Vantage's free tier does;
+  `ProviderConfiguration.daily_quota` remains `None` (falls back to the constant) unless
+  explicitly set.
+- **Cache staleness window: 20 hours** (`CACHE_STALE_AFTER`) — chosen because Alpha
+  Vantage's free tier only ever returns EOD data (confirmed by the live test: a Sunday
+  request returned Friday's close), so there is no point re-fetching more than once per
+  day; 20h (not 24h) leaves headroom so the next day's first request isn't blocked by a
+  few hours' clock skew.
+- **Request dedup via per-key `threading.Lock`** (`market_data_service._lock_for`)
+  rather than an async queue or Redis — FastAPI's sync `def` routes already run in a
+  thread pool, so a plain lock keyed by `f"quote:{symbol}"` correctly serializes
+  concurrent identical requests without new infrastructure (`CLAUDE.md` §3: no Redis).
+- **Valuation is computed per-position on every read** (`valuation_service.value_position`,
+  called from `position_service.to_position_read` and `dashboard_service.build_dashboard`),
+  not pre-computed/stored — correctness (always reflects the current cache/quota state)
+  was prioritized over the extra DB/cache lookups; the 20h cache window keeps this cheap
+  in practice (only the first read per symbol per day can hit the network). The Alpha
+  Vantage adapter's timeout was deliberately set low (5s, down from a more typical 10s)
+  specifically because valuation may call it once per position sequentially — a slow or
+  unreachable network should fail fast into the cache/demo fallback rather than stall a
+  multi-position dashboard for `N × timeout`.
+- **Positions without a ticker, or on a `DATA_ONLY`/`UNSUPPORTED` asset class, are
+  honestly reported as not computable** (`PositionValuation.not_computable_reason`),
+  never defaulted to cost or silently skipped — this is the phase's central "never
+  fabricate" requirement applied concretely. The dashboard's `value_basis` field reflects
+  the blended reality across all positions (`market_price` / `partial_market_price` /
+  `at_cost_awaiting_market_data`) rather than picking one number that overstates
+  confidence.
+- **No charting library dependency** — `PriceChart.tsx` is a ~70-line hand-rolled SVG
+  polyline. For a single-series daily close-price line (the only chart this phase needs),
+  this is lighter than any library option and avoids more `npm install` disk pressure
+  during a session that had already hit `ENOSPC` twice.
+- **Route naming deviation:** the phase prompt suggested `/api/v1/instruments/search` for
+  market-data instrument search; Meridian used `/api/v1/market-data/search` instead,
+  since `/instruments/*` was already Phase 2's portfolio-local reference-data namespace
+  (`GET /instruments` searches instruments already in the user's portfolio DB, a
+  different and already-shipped concept). Colliding the two under one path would have
+  been more confusing than the naming deviation. `GET /instruments/{id}` was added to the
+  existing router to fill the phase's other suggested endpoint.
+- **`SYMBOL_SEARCH` (Alpha Vantage's instrument search) was implemented per its
+  documented format but not live-tested** this session, unlike `GLOBAL_QUOTE` and
+  `TIME_SERIES_DAILY_ADJUSTED` — avoided spending part of the shared public `demo` key's
+  quota on a third endpoint when two were sufficient to verify the adapter's request/
+  response parsing pattern. Flagged explicitly in `docs/DATA_PROVIDERS.md` and here
+  rather than silently claiming full verification.
+
+### Risks / limitations
+
+- Alpha Vantage's Terms of Service is a PDF that this session's tooling could not extract
+  as readable text — caching/redistribution terms were not fully verified (documented
+  honestly in `docs/DATA_PROVIDERS.md` rather than asserting something unverified).
+  Meridian's usage stays conservative (local cache only, single user, never re-served) as
+  a result.
+- The free-tier quota (25/day) is shared across everyone using the public `apikey=demo`
+  key — a real user must obtain and configure their own free key (Settings → Providers)
+  for the real provider to be usable at all in practice; this is by design and
+  communicated in the UI (`settings.apiKeyHint`).
+- Valuation calls the real provider (when configured) synchronously, once per position,
+  with no batching — acceptable for v0.1's small demo/personal portfolios but would not
+  scale to a portfolio with many dozens of positions without hitting the daily quota
+  quickly. Documented as a known simplification, not silently glossed over.
+- `SYMBOL_SEARCH` parsing is implemented and unit-tested against the documented response
+  shape but not live-verified against a real network call (see above) — if Alpha
+  Vantage's actual `SYMBOL_SEARCH` response shape differs subtly from its docs, this
+  would only surface on first real use.
+
+### Tests
+
+81 backend tests (was 55 after Phase 2): `test_market_data.py` (DemoProvider provenance
+contract completeness, capability-slot `NotImplementedError`s, fallback chain — no
+provider configured → demo; real provider succeeds → cache written with correct fields;
+real provider fails → falls back to existing cache, provider health recorded as `error`;
+quota exhausted → real provider never called, falls back to demo; the `MERIDIAN_
+ALPHA_VANTAGE_API_KEY` env-var fallback activates the real provider with no DB
+configuration saved, and quota tracking still applies to it — added late in the phase
+once `.env.example` was updated to actually document and wire this, per the phase
+prompt's explicit "add to .env.example" instruction, rather than leaving it a stale
+`UNVERIFIED` placeholder; provider status/cache stats/clear-cache endpoints),
+`test_alpha_vantage_adapter.py` (adapter parsing against a
+**recorded real response** captured from this session's live test — `GLOBAL_QUOTE` and
+`TIME_SERIES_DAILY_ADJUSTED` — plus error-message/rate-limit/missing-data/network-error
+handling, all via a fake HTTP client, no real network needed to run the suite),
+`test_valuation.py` (position without ticker → not computable; demo-ticker position →
+priced with known-value P&L; unsupported asset class → not computable; dashboard
+`value_basis` reflecting all-priced / partial / none-priced states), plus two new
+migration tests (`test_migration_up_from_phase_2_baseline`, mirroring the existing
+Phase-1-baseline test). 33 frontend tests (was 26): `MarketsInstrumentPage.test.tsx`
+(quote/provenance/chart rendering, error state), `ProvidersSection.test.tsx` (status
+display, API key save flow, connection-test failure message, clear-cache flow),
+`PortfolioDetailPage.test.tsx` (new — the positions table's priced vs. not-computable
+valuation states), plus the existing `App.test.tsx` updated for `/markets` now being a
+real route instead of a "coming later" placeholder.
+
+### Hand/browser verification (this session)
+
+Ran a Playwright script (Chromium installed to a scratch directory, not a project
+dependency — same approach as Phase 1/2) against the real dev servers with the demo
+portfolio freshly reset via the API:
+
+- **Desktop (1280×800):** `/`, `/portfolio/1`, `/markets` (searched "Apple", clicked
+  through to `/markets/AAPL`), `/settings` — all zero console errors. Home showed the
+  DEMO badge and the reset portfolio's name. The portfolio page showed the Apple
+  position with a DEMO freshness badge. The Markets instrument page showed a real quote
+  number, a "Fonte" (provenance) panel, and a rendered chart `<svg>`. Settings showed the
+  Providers section with Alpha Vantage's quota correctly displayed as `0 / 25`; saving a
+  test API key through the actual form correctly enabled the provider in the UI (key
+  cleared via the API afterward — see below).
+- **iPhone width (390×844):** same four routes, zero console errors, no horizontal
+  overflow.
+- **Language switch:** IT default showed "Benvenuto"; switching to English via the
+  Settings dropdown and returning to Home showed "Welcome" — confirming the same
+  language-persistence behavior Phase 1/2 established still works with the new screens.
+- **Real-provider path** was verified separately, directly against the running backend
+  (not through the browser, to avoid spending the shared public `demo` key's quota
+  twice): configured `alpha_vantage` with `apikey=demo` via
+  `PUT /api/v1/providers/alpha_vantage/configuration`, called
+  `POST /api/v1/providers/alpha_vantage/test` (`{"ok": true, "message": "Connection
+  successful."}`), then `GET /api/v1/market-data/quote?symbol=IBM&currency=USD`:
+
+  ```json
+  {
+    "symbol": "IBM", "price": 287.56, "currency": "USD",
+    "previous_close": 295.3, "change_pct": -2.6211,
+    "provenance": {
+      "provider": "alpha_vantage", "source_type": "api", "symbol": "IBM",
+      "market_timestamp": "2026-07-10T00:00:00", "freshness": "eod",
+      "quality_score": 0.9, "error": null
+    }
+  }
+  ```
+
+  followed by `GET /api/v1/providers` showing `alpha_vantage` status flipped to `"ok"`,
+  `requests_today: 1`. This is a real quote, from a real network call, with a truthful
+  `eod` freshness label (never `realtime`, which the free tier cannot provide) — flowing
+  through the exact same service/API code path the UI uses. The test key was cleared
+  afterward (`api_key: null, enabled: false`) so the local dev DB is left in its default,
+  no-credentials state.
+- **No bugs found** during this pass (unlike Phase 2, which found and fixed three) — the
+  `datetime` timezone-comparison bug (SQLite drops tzinfo on stored datetimes, causing a
+  naive/aware `TypeError` in the quota-reset check) was caught and fixed *during*
+  development via the live end-to-end service-layer test, before this verification pass
+  began; see the `_as_utc` helper in `market_data_service.py`.
+
+### Phase 3 report (factual, this session)
+
+**What was built:** a provider-agnostic market-data layer — `MarketDataProvider`
+protocol with declared-but-unimplemented capability slots for intraday/fundamentals/
+dividends/news/macro; `DemoProvider` reading committed, deterministically-generated
+fixtures (10 instruments across equity/etf/bond, ~3 years of daily OHLCV each,
+`scripts/generate_demo_market_data.py`); `AlphaVantageProvider`, live-verified against
+real endpoints this session; a fallback chain (real provider → cache → demo) with
+per-symbol request dedup, a 20h SQLite-backed cache (`MarketDataPoint`), and daily quota
+tracking (`ProviderHealth`/`ProviderConfiguration`); a `valuation_service` that prices
+each `Position` honestly (real number + provenance, or `None` + a specific reason —
+never fabricated); a `dashboard_service` upgrade so current value / unrealized P&L are
+now real wherever computable, with the blend state (`value_basis`) always visible.
+Frontend: a Markets section (search + instrument detail with a hand-rolled SVG price
+chart and a provenance panel), position/dashboard valuation display with freshness
+badges and honest "not computable" states, and a Settings → Providers section (status,
+quota, API key entry, connection test, cache stats, clear cache) — 340 i18n keys per
+locale (full IT/EN parity verified programmatically, up from 273 after Phase 2).
+
+**Tests added:** 81 backend (was 55) and 33 frontend (was 26) — see "Tests" above for
+the breakdown. All passing; ruff, mypy, eslint, and prettier all clean; production build
+succeeds; migrations verified up from empty and from both the Phase-1 and Phase-2
+baselines (new `test_migration_up_from_phase_2_baseline`).
+
+**All Phase 3 acceptance criteria passed as specified:** the app works fully on demo
+data with no credentials and no dependency on the real provider being reachable
+(verified: `no_market_data`/DEMO fallback tested explicitly); real quotes/history flow
+through to Markets and portfolio valuation with truthful freshness labels (live example
+above, never claiming `realtime` on a tier that can't provide it); `docs/DATA_PROVIDERS.md`
+is complete and explicit about what's verified (Alpha Vantage `GLOBAL_QUOTE` +
+`TIME_SERIES_DAILY_ADJUSTED`) versus not (Alpha Vantage `SYMBOL_SEARCH`, the full ToS
+text) versus rejected (Stooq, with the reason); no code path returns price data without
+a complete `Provenance`; `scripts/test.sh` passes, the production build succeeds,
+migrations apply cleanly from every prior checkpoint, and `git status` is clean with no
+cached market data or API keys committed (`data/local/`, `.env` remain gitignored;
+`ProviderConfiguration.api_key` lives only in the local SQLite file).
