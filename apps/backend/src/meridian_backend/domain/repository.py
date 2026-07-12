@@ -10,17 +10,20 @@ from sqlmodel import Session, select
 from meridian_backend.domain.models import User, UserSettings
 
 
-def get_or_create_user_settings(session: Session) -> UserSettings:
+def get_or_create_user(session: Session) -> User:
     user = session.exec(select(User)).first()
     if user is None:
         user = User()
         session.add(user)
         session.commit()
         session.refresh(user)
+    return user
 
-    settings_row = session.exec(
-        select(UserSettings).where(UserSettings.user_id == user.id)
-    ).first()
+
+def get_or_create_user_settings(session: Session) -> UserSettings:
+    user = get_or_create_user(session)
+
+    settings_row = session.exec(select(UserSettings).where(UserSettings.user_id == user.id)).first()
     if settings_row is None:
         settings_row = UserSettings(user_id=user.id)
         session.add(settings_row)
