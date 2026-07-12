@@ -41,12 +41,17 @@ describe('App navigation', () => {
     expect(screen.getByRole('heading', { name: 'Procedura guidata' })).toBeInTheDocument()
   })
 
-  it.each([
-    ['/markets', 'Mercati'],
-    ['/learn', 'Impara'],
-  ])('renders the coming-later placeholder at %s', (route, expectedTitle) => {
-    renderWithProviders(<App />, { route })
-    expect(screen.getByRole('heading', { name: expectedTitle })).toBeInTheDocument()
-    expect(screen.getByText('Disponibile in una versione futura')).toBeInTheDocument()
+  it('renders the Markets search page at /markets', () => {
+    renderWithProviders(<App />, { route: '/markets' })
+    expect(screen.getByRole('heading', { name: 'Mercati' })).toBeInTheDocument()
   })
+
+  it.each([['/learn', 'Impara']])(
+    'renders the coming-later placeholder at %s',
+    (route, expectedTitle) => {
+      renderWithProviders(<App />, { route })
+      expect(screen.getByRole('heading', { name: expectedTitle })).toBeInTheDocument()
+      expect(screen.getByText('Disponibile in una versione futura')).toBeInTheDocument()
+    },
+  )
 })
