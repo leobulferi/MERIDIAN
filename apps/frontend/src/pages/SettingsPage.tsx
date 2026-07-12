@@ -11,7 +11,12 @@ import { Select } from '../components/ui/Select'
 import { Skeleton } from '../components/ui/Skeleton'
 import { Tooltip } from '../components/ui/Tooltip'
 import { Button } from '../components/ui/Button'
-import { useDiagnosticsQuery, useSettingsQuery, useUpdateSettingsMutation } from '../lib/queries'
+import {
+  useDiagnosticsQuery,
+  useResetDemoMutation,
+  useSettingsQuery,
+  useUpdateSettingsMutation,
+} from '../lib/queries'
 
 interface FormState {
   language: Language
@@ -25,6 +30,7 @@ export function SettingsPage() {
   const settingsQuery = useSettingsQuery()
   const diagnosticsQuery = useDiagnosticsQuery(true)
   const updateMutation = useUpdateSettingsMutation()
+  const resetDemoMutation = useResetDemoMutation()
 
   const [form, setForm] = useState<FormState | null>(null)
 
@@ -208,6 +214,23 @@ export function SettingsPage() {
             </div>
           </dl>
         )}
+      </Card>
+
+      <Card className="mt-6">
+        <h2 className="mb-1 text-base font-semibold text-text">{t('settings.resetDemoTitle')}</h2>
+        <p className="mb-4 text-sm text-text-muted">{t('settings.resetDemoDescription')}</p>
+        <div className="flex items-center gap-3">
+          <Button
+            variant="secondary"
+            onClick={() => resetDemoMutation.mutate()}
+            disabled={resetDemoMutation.isPending}
+          >
+            {t('settings.resetDemoAction')}
+          </Button>
+          {resetDemoMutation.isSuccess && (
+            <Badge variant="success">{t('settings.resetDemoSuccess')}</Badge>
+          )}
+        </div>
       </Card>
     </>
   )

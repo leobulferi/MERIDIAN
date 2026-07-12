@@ -1,0 +1,606 @@
+import type { AssetClass, Language, TransactionType } from '@meridian/shared/types'
+import { useState } from 'react'
+import { useTranslation } from 'react-i18next'
+import { Link, useNavigate, useParams } from 'react-router-dom'
+
+import { Badge } from '../../components/ui/Badge'
+import { Button } from '../../components/ui/Button'
+import { Card } from '../../components/ui/Card'
+import { EmptyState } from '../../components/ui/EmptyState'
+import { ErrorState } from '../../components/ui/ErrorState'
+import { Input } from '../../components/ui/Input'
+import { PageHeader } from '../../components/ui/PageHeader'
+import { Select } from '../../components/ui/Select'
+import { Skeleton } from '../../components/ui/Skeleton'
+import { formatDate, formatNumber } from '../../lib/format'
+import {
+  useAccountsQuery,
+  useCreateAccountMutation,
+  useCreateInstrumentMutation,
+  useCreatePositionMutation,
+  useCreateTransactionMutation,
+  useDeletePortfolioMutation,
+  usePortfolioQuery,
+  usePositionsQuery,
+  useSearchInstruments,
+  useTransactionsQuery,
+} from '../../lib/queries'
+import { CsvImportPanel } from './CsvImportPanel'
+
+const TRANSACTION_TYPES: TransactionType[] = [
+  'buy',
+  'sell',
+  'dividend',
+  'fee',
+  'deposit',
+  'withdrawal',
+]
+const ASSET_CLASSES: AssetClass[] = [
+  'equity',
+  'etf',
+  'bond',
+  'fund',
+  'crypto',
+  'cash',
+  'commodity',
+  'other',
+]
+const INSTRUMENT_REQUIRED: TransactionType[] = ['buy', 'sell']
+
+function capabilityBadgeVariant(status: string): 'success' | 'warning' | 'neutral' {
+  if (status === 'full') return 'success'
+  if (status === 'partial') return 'warning'
+  return 'neutral'
+}
+
+/** Search-or-create instrument picker, used by the transaction form for BUY/SELL rows. */
+function InstrumentPicker({
+  selectedId,
+  onSelect,
+}: {
+  selectedId: number | null
+  onSelect: (id: number | null, label: string) => void
+}) {
+  const { t } = useTranslation()
+  const [query, setQuery] = useState('')
+  const [newAssetClass, setNewAssetClass] = useState<AssetClass>('equity')
+  const [newTicker, setNewTicker] = useState('')
+  const searchQuery = useSearchInstruments(query)
+  const createInstrumentMutation = useCreateInstrumentMutation()
+
+  const showResults = query.trim().length >= 2 && !selectedId
+  const showCreateNew = showResults && (searchQuery.data?.items.length ?? 0) === 0
+
+  return (
+    <div className="flex flex-col gap-2 sm:col-span-3">
+      <Input
+        label={t('portfolio.instrumentName')}
+        hint={t('portfolio.searchInstrument')}
+        value={query}
+        onChange={(e) => {
+          setQuery(e.target.value)
+          onSelect(null, '')
+        }}
+      />
+      {selectedId && (
+        <Badge variant="accent" className="w-fit">
+          {query}
+        </Badge>
+      )}
+      {showResults && searchQuery.data && searchQuery.data.items.length > 0 && (
+        <ul className="flex flex-col gap-1 rounded-control border border-border p-2">
+          {searchQuery.data.items.map((instrument) => (
+            <li key={instrument.id}>
+              <button
+                type="button"
+                className="w-full rounded-control px-2 py-1 text-left text-sm text-text hover:bg-surface-hover"
+                onClick={() => {
+                  setQuery(instrument.name)
+                  onSelect(instrument.id, instrument.name)
+                }}
+              >
+                {instrument.name}{' '}
+                <span className="text-text-muted">({instrument.asset_class})</span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+      {showCreateNew && (
+        <div className="flex flex-wrap items-end gap-2 rounded-control border border-dashed border-border p-2">
+          <Select
+            label={t('portfolio.assetClassLabel')}
+            value={newAssetClass}
+            onChange={(e) => setNewAssetClass(e.target.value as AssetClass)}
+          >
+            {ASSET_CLASSES.map((ac) => (
+              <option key={ac} value={ac}>
+                {t(`onboarding.fields.assetClass_${ac}`)}
+              </option>
+            ))}
+          </Select>
+          <Input
+            label={t('portfolio.ticker')}
+            value={newTicker}
+            onChange={(e) => setNewTicker(e.target.value)}
+          />
+          <Button
+            variant="secondary"
+            size="sm"
+            disabled={createInstrumentMutation.isPending || !query.trim()}
+            onClick={() =>
+              createInstrumentMutation.mutate(
+                {
+                  name: query.trim(),
+                  asset_class: newAssetClass,
+                  ticker: newTicker.trim() || undefined,
+                },
+                { onSuccess: (instrument) => onSelect(instrument.id, instrument.name) },
+              )
+            }
+          >
+            {t('portfolio.newInstrument')}
+          </Button>
+        </div>
+      )}
+    </div>
+  )
+}
+
+export function PortfolioDetailPage() {
+  const { t, i18n } = useTranslation()
+  const language = i18n.language as Language
+  const navigate = useNavigate()
+  const params = useParams<{ id: string }>()
+  const portfolioId = Number(params.id)
+
+  const portfolioQuery = usePortfolioQuery(portfolioId)
+  const accountsQuery = useAccountsQuery(portfolioId)
+  const positionsQuery = usePositionsQuery({ portfolioId })
+  const transactionsQuery = useTransactionsQuery({ portfolioId })
+  const createAccountMutation = useCreateAccountMutation(portfolioId)
+  const createPositionMutation = useCreatePositionMutation()
+  const createTransactionMutation = useCreateTransactionMutation()
+  const deletePortfolioMutation = useDeletePortfolioMutation()
+
+  const [accountName, setAccountName] = useState('')
+  const [accountBroker, setAccountBroker] = useState('')
+  const [accountCurrency, setAccountCurrency] = useState('EUR')
+  const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null)
+
+  const [posInstrumentName, setPosInstrumentName] = useState('')
+  const [posAssetClass, setPosAssetClass] = useState<AssetClass>('equity')
+  const [posTicker, setPosTicker] = useState('')
+  const [posQuantity, setPosQuantity] = useState('')
+  const [posAvgPrice, setPosAvgPrice] = useState('')
+  const [posFees, setPosFees] = useState('0')
+  const [posError, setPosError] = useState<string | null>(null)
+
+  const [txType, setTxType] = useState<TransactionType>('deposit')
+  const [txInstrumentId, setTxInstrumentId] = useState<number | null>(null)
+  const [txQuantity, setTxQuantity] = useState('')
+  const [txPrice, setTxPrice] = useState('')
+  const [txAmount, setTxAmount] = useState('')
+  const [txFees, setTxFees] = useState('0')
+  const [txDate, setTxDate] = useState(new Date().toISOString().slice(0, 10))
+  const [txError, setTxError] = useState<string | null>(null)
+
+  const accounts = accountsQuery.data ?? []
+  const activeAccountId = selectedAccountId ?? accounts[0]?.id ?? null
+  const activeAccount = accounts.find((a) => a.id === activeAccountId) ?? null
+
+  if (Number.isNaN(portfolioId)) {
+    return <ErrorState title={t('settings.loadError')} />
+  }
+
+  function handleCreateAccount() {
+    if (!accountName.trim()) return
+    createAccountMutation.mutate(
+      {
+        name: accountName.trim(),
+        broker: accountBroker.trim() || undefined,
+        currency: accountCurrency,
+      },
+      {
+        onSuccess: () => {
+          setAccountName('')
+          setAccountBroker('')
+        },
+      },
+    )
+  }
+
+  function handleCreatePosition() {
+    setPosError(null)
+    if (!activeAccountId) return
+    const quantity = Number(posQuantity)
+    const avgPrice = Number(posAvgPrice)
+    if (!posInstrumentName.trim() || !quantity || !avgPrice) return
+    createPositionMutation.mutate(
+      {
+        account_id: activeAccountId,
+        instrument_name: posInstrumentName.trim(),
+        asset_class: posAssetClass,
+        ticker: posTicker.trim() || undefined,
+        quantity,
+        avg_price: avgPrice,
+        fees: Number(posFees) || 0,
+        currency: activeAccount?.currency ?? 'EUR',
+      },
+      {
+        onSuccess: () => {
+          setPosInstrumentName('')
+          setPosTicker('')
+          setPosQuantity('')
+          setPosAvgPrice('')
+          setPosFees('0')
+        },
+        onError: () => setPosError(t('portfolio.saveError')),
+      },
+    )
+  }
+
+  function handleCreateTransaction() {
+    setTxError(null)
+    if (!activeAccountId) return
+    const needsInstrument = INSTRUMENT_REQUIRED.includes(txType)
+    if (needsInstrument && !txInstrumentId) return
+
+    createTransactionMutation.mutate(
+      {
+        account_id: activeAccountId,
+        instrument_id: needsInstrument ? txInstrumentId : undefined,
+        type: txType,
+        quantity: needsInstrument ? Number(txQuantity) || undefined : undefined,
+        price: needsInstrument ? Number(txPrice) || undefined : undefined,
+        amount: needsInstrument ? undefined : Number(txAmount) || undefined,
+        fees: Number(txFees) || 0,
+        currency: activeAccount?.currency ?? 'EUR',
+        transacted_at: txDate,
+      },
+      {
+        onSuccess: () => {
+          setTxAmount('')
+          setTxQuantity('')
+          setTxPrice('')
+          setTxFees('0')
+          setTxInstrumentId(null)
+        },
+        onError: () => setTxError(t('portfolio.saveError')),
+      },
+    )
+  }
+
+  function handleDeletePortfolio() {
+    if (!portfolioQuery.data) return
+    if (portfolioQuery.data.is_demo) return
+    if (!window.confirm(t('portfolio.deleteConfirm'))) return
+    deletePortfolioMutation.mutate(portfolioId, { onSuccess: () => navigate('/portfolio') })
+  }
+
+  return (
+    <>
+      <Link to="/portfolio" className="mb-4 inline-block text-sm text-accent-soft">
+        &larr; {t('portfolio.detailBack')}
+      </Link>
+
+      {portfolioQuery.isLoading && <Skeleton className="h-10 w-64" />}
+      {portfolioQuery.isError && <ErrorState title={t('settings.loadError')} />}
+
+      {portfolioQuery.data && (
+        <PageHeader
+          title={portfolioQuery.data.name}
+          description={portfolioQuery.data.base_currency}
+          actions={
+            <div className="flex items-center gap-2">
+              {portfolioQuery.data.is_demo && <Badge variant="accent">{t('badges.demo')}</Badge>}
+              <Button
+                variant="secondary"
+                size="sm"
+                onClick={handleDeletePortfolio}
+                disabled={portfolioQuery.data.is_demo || deletePortfolioMutation.isPending}
+                title={portfolioQuery.data.is_demo ? t('portfolio.deleteDemoBlocked') : undefined}
+              >
+                {t('portfolio.deleteAction')}
+              </Button>
+            </div>
+          }
+        />
+      )}
+
+      {/* Accounts */}
+      <Card className="mb-6">
+        <h2 className="mb-3 text-base font-semibold text-text">{t('portfolio.accountsTitle')}</h2>
+
+        {accountsQuery.isLoading && <Skeleton className="h-10 w-full" />}
+
+        {accounts.length === 0 && !accountsQuery.isLoading && (
+          <EmptyState
+            title={t('portfolio.accountsEmptyTitle')}
+            description={t('portfolio.accountsEmptyBody')}
+          />
+        )}
+
+        {accounts.length > 0 && (
+          <div className="mb-4 flex flex-wrap gap-2">
+            {accounts.map((account) => (
+              <button
+                key={account.id}
+                type="button"
+                onClick={() => setSelectedAccountId(account.id)}
+                className={`rounded-full border px-3 py-1 text-xs font-medium transition-colors ${
+                  activeAccountId === account.id
+                    ? 'border-accent/30 bg-accent/15 text-accent-soft'
+                    : 'border-border bg-surface text-text-muted hover:bg-surface-hover'
+                }`}
+              >
+                {account.name}
+              </button>
+            ))}
+          </div>
+        )}
+
+        <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+          <div className="flex-1">
+            <Input
+              label={t('portfolio.addAccount')}
+              placeholder={t('portfolio.accountNamePlaceholder')}
+              value={accountName}
+              onChange={(e) => setAccountName(e.target.value)}
+            />
+          </div>
+          <div className="flex-1">
+            <Input
+              label={t('portfolio.accountBroker')}
+              hint={t('portfolio.accountBrokerHint')}
+              value={accountBroker}
+              onChange={(e) => setAccountBroker(e.target.value)}
+            />
+          </div>
+          <Select
+            label={t('portfolio.accountCurrency')}
+            value={accountCurrency}
+            onChange={(e) => setAccountCurrency(e.target.value)}
+          >
+            {['EUR', 'USD', 'GBP', 'CHF'].map((c) => (
+              <option key={c} value={c}>
+                {c}
+              </option>
+            ))}
+          </Select>
+          <Button
+            onClick={handleCreateAccount}
+            disabled={createAccountMutation.isPending || !accountName.trim()}
+          >
+            {t('common.add')}
+          </Button>
+        </div>
+      </Card>
+
+      {/* Positions */}
+      <Card className="mb-6">
+        <h2 className="mb-3 text-base font-semibold text-text">{t('portfolio.positionsTitle')}</h2>
+
+        {positionsQuery.data && positionsQuery.data.items.length === 0 && (
+          <EmptyState
+            title={t('portfolio.positionsEmptyTitle')}
+            description={t('portfolio.positionsEmptyBody')}
+          />
+        )}
+
+        {positionsQuery.data && positionsQuery.data.items.length > 0 && (
+          <div className="mb-4 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="text-text-muted">
+                  <th className="py-1 pr-3">{t('portfolio.instrumentName')}</th>
+                  <th className="py-1 pr-3">{t('portfolio.assetClassLabel')}</th>
+                  <th className="py-1 pr-3">{t('portfolio.quantity')}</th>
+                  <th className="py-1 pr-3">{t('portfolio.avgCost')}</th>
+                  <th className="py-1">{t('portfolio.currentValueAtCost')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {positionsQuery.data.items.map((position) => (
+                  <tr key={position.id} className="border-t border-border">
+                    <td className="py-1.5 pr-3">{position.instrument.name}</td>
+                    <td className="py-1.5 pr-3">
+                      <Badge
+                        variant={capabilityBadgeVariant(position.instrument.capability_status)}
+                      >
+                        {t(`portfolio.capability_${position.instrument.capability_status}`)}
+                      </Badge>
+                    </td>
+                    <td className="py-1.5 pr-3">{formatNumber(position.quantity, language)}</td>
+                    <td className="py-1.5 pr-3">
+                      {formatNumber(position.avg_cost, language, { maximumFractionDigits: 2 })}
+                    </td>
+                    <td className="py-1.5">
+                      {formatNumber(position.quantity * position.avg_cost, language, {
+                        maximumFractionDigits: 2,
+                      })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeAccountId && (
+          <div className="border-t border-border pt-4">
+            <h3 className="mb-2 text-sm font-semibold text-text">{t('portfolio.addPosition')}</h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Input
+                label={t('portfolio.instrumentName')}
+                value={posInstrumentName}
+                onChange={(e) => setPosInstrumentName(e.target.value)}
+              />
+              <Select
+                label={t('portfolio.assetClassLabel')}
+                value={posAssetClass}
+                onChange={(e) => setPosAssetClass(e.target.value as AssetClass)}
+              >
+                {ASSET_CLASSES.map((ac) => (
+                  <option key={ac} value={ac}>
+                    {t(`onboarding.fields.assetClass_${ac}`)}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                label={t('portfolio.ticker')}
+                value={posTicker}
+                onChange={(e) => setPosTicker(e.target.value)}
+              />
+              <Input
+                type="number"
+                label={t('portfolio.quantity')}
+                value={posQuantity}
+                onChange={(e) => setPosQuantity(e.target.value)}
+              />
+              <Input
+                type="number"
+                label={t('portfolio.avgCost')}
+                value={posAvgPrice}
+                onChange={(e) => setPosAvgPrice(e.target.value)}
+              />
+              <Input
+                type="number"
+                label={t('portfolio.fees')}
+                value={posFees}
+                onChange={(e) => setPosFees(e.target.value)}
+              />
+            </div>
+            {posError && <p className="mt-2 text-sm text-danger">{posError}</p>}
+            <Button
+              className="mt-3"
+              onClick={handleCreatePosition}
+              disabled={createPositionMutation.isPending}
+            >
+              {t('common.add')}
+            </Button>
+          </div>
+        )}
+      </Card>
+
+      {/* Transactions */}
+      <Card className="mb-6">
+        <h2 className="mb-3 text-base font-semibold text-text">
+          {t('portfolio.transactionsTitle')}
+        </h2>
+
+        {transactionsQuery.data && transactionsQuery.data.items.length === 0 && (
+          <EmptyState title={t('portfolio.transactionsEmptyTitle')} />
+        )}
+
+        {transactionsQuery.data && transactionsQuery.data.items.length > 0 && (
+          <div className="mb-4 overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead>
+                <tr className="text-text-muted">
+                  <th className="py-1 pr-3">{t('portfolio.date')}</th>
+                  <th className="py-1 pr-3">{t('portfolio.type')}</th>
+                  <th className="py-1 pr-3">{t('portfolio.instrumentName')}</th>
+                  <th className="py-1">{t('portfolio.amount')}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {transactionsQuery.data.items.map((txn) => (
+                  <tr key={txn.id} className="border-t border-border">
+                    <td className="py-1.5 pr-3">
+                      {formatDate(txn.transacted_at, language, { dateStyle: 'medium' })}
+                    </td>
+                    <td className="py-1.5 pr-3">{t(`portfolio.txType_${txn.type}`)}</td>
+                    <td className="py-1.5 pr-3">{txn.instrument_name ?? '—'}</td>
+                    <td className="py-1.5">
+                      {formatNumber(txn.amount, language, { maximumFractionDigits: 2 })}
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {activeAccountId && (
+          <div className="border-t border-border pt-4">
+            <h3 className="mb-2 text-sm font-semibold text-text">
+              {t('portfolio.logTransaction')}
+            </h3>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Select
+                label={t('portfolio.type')}
+                value={txType}
+                onChange={(e) => {
+                  setTxType(e.target.value as TransactionType)
+                  setTxInstrumentId(null)
+                }}
+              >
+                {TRANSACTION_TYPES.map((type) => (
+                  <option key={type} value={type}>
+                    {t(`portfolio.txType_${type}`)}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                type="date"
+                label={t('portfolio.date')}
+                value={txDate}
+                onChange={(e) => setTxDate(e.target.value)}
+              />
+              <Input
+                type="number"
+                label={t('portfolio.fees')}
+                value={txFees}
+                onChange={(e) => setTxFees(e.target.value)}
+              />
+
+              {INSTRUMENT_REQUIRED.includes(txType) && (
+                <>
+                  <InstrumentPicker
+                    selectedId={txInstrumentId}
+                    onSelect={(id) => setTxInstrumentId(id)}
+                  />
+                  <Input
+                    type="number"
+                    label={t('portfolio.quantity')}
+                    value={txQuantity}
+                    onChange={(e) => setTxQuantity(e.target.value)}
+                  />
+                  <Input
+                    type="number"
+                    label={t('portfolio.price')}
+                    value={txPrice}
+                    onChange={(e) => setTxPrice(e.target.value)}
+                  />
+                </>
+              )}
+
+              {!INSTRUMENT_REQUIRED.includes(txType) && (
+                <Input
+                  type="number"
+                  label={t('portfolio.amount')}
+                  value={txAmount}
+                  onChange={(e) => setTxAmount(e.target.value)}
+                />
+              )}
+            </div>
+            {txError && <p className="mt-2 text-sm text-danger">{txError}</p>}
+            <Button
+              className="mt-3"
+              onClick={handleCreateTransaction}
+              disabled={
+                createTransactionMutation.isPending ||
+                (INSTRUMENT_REQUIRED.includes(txType) && !txInstrumentId)
+              }
+            >
+              {t('common.add')}
+            </Button>
+          </div>
+        )}
+      </Card>
+
+      {activeAccountId && <CsvImportPanel accountId={activeAccountId} />}
+    </>
+  )
+}

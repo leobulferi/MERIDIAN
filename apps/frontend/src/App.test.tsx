@@ -15,6 +15,9 @@ describe('App navigation', () => {
     vi.spyOn(api, 'getHealth').mockReturnValue(pending())
     vi.spyOn(api, 'getSettings').mockReturnValue(pending())
     vi.spyOn(api, 'getDiagnostics').mockReturnValue(pending())
+    vi.spyOn(api, 'listPortfolios').mockReturnValue(pending())
+    vi.spyOn(api, 'getProfile').mockReturnValue(pending())
+    vi.spyOn(api, 'listGoals').mockReturnValue(pending())
     await i18n.changeLanguage('it')
   })
 
@@ -28,8 +31,17 @@ describe('App navigation', () => {
     expect(screen.getByRole('heading', { name: 'Impostazioni' })).toBeInTheDocument()
   })
 
+  it('renders the Portfolio list page at /portfolio', () => {
+    renderWithProviders(<App />, { route: '/portfolio' })
+    expect(screen.getByRole('heading', { name: 'Portafogli' })).toBeInTheDocument()
+  })
+
+  it('renders the Onboarding page at /onboarding', () => {
+    renderWithProviders(<App />, { route: '/onboarding' })
+    expect(screen.getByRole('heading', { name: 'Procedura guidata' })).toBeInTheDocument()
+  })
+
   it.each([
-    ['/portfolio', 'Portafoglio'],
     ['/markets', 'Mercati'],
     ['/learn', 'Impara'],
   ])('renders the coming-later placeholder at %s', (route, expectedTitle) => {
