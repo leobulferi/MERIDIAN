@@ -21,6 +21,11 @@ PHASE_3_TABLES = {
     "provider_health",
 }
 
+PHASE_4_TABLES = {
+    "decision",
+    "decision_evidence",
+}
+
 
 def test_migration_up_from_empty_creates_all_tables(migrated_db: str) -> None:
     engine = create_engine(migrated_db)
@@ -29,6 +34,7 @@ def test_migration_up_from_empty_creates_all_tables(migrated_db: str) -> None:
     assert {"app_user", "user_settings", "audit_event"}.issubset(table_names)
     assert PHASE_2_TABLES.issubset(table_names)
     assert PHASE_3_TABLES.issubset(table_names)
+    assert PHASE_4_TABLES.issubset(table_names)
 
 
 def test_migration_up_from_phase_1_baseline(temp_db_url: str) -> None:
@@ -88,3 +94,26 @@ def test_migration_up_from_phase_2_baseline(temp_db_url: str) -> None:
     with engine.begin() as conn:
         preserved = conn.execute(text("SELECT name FROM portfolio WHERE id = 1")).scalars().all()
     assert preserved == ["Existing"]
+
+
+def test_migration_up_from_phase_3_baseline(temp_db_url: str) -> None:
+    """Simulates a real Phase-3 user's existing database: stamped at the Phase-3 head
+    revision only, then upgraded forward to add the Phase 4 decision tables.
+    """
+    from alembic import command
+
+    from meridian_backend.db.migrations import get_alembic_config
+
+    config = get_alembic_config()
+    command.upgrade(config, "437c94a8ddda")  # Phase 3 head
+
+    engine = create_engine(temp_db_url)
+    with engine.begin() as conn:
+        conn.execute(text("INSERT INTO app_user (id, created_at) VALUES (1, '2026-01-01')"))
+    phase_3_tables = set(inspect(engine).get_table_names())
+    assert PHASE_4_TABLES.isdisjoint(phase_3_tables)
+
+    command.upgrade(config, "head")
+
+    table_names = set(inspect(engine).get_table_names())
+    assert PHASE_4_TABLES.issubset(table_names)

@@ -6,7 +6,7 @@ The original master prompt asked for the entire system (47 sections, 29 done-cri
 
 ---
 
-## Milestone v0.1 — "Honest Analyst" (Phases 0–4, current target)
+## Milestone v0.1 — "Honest Analyst" (Phases 0–4) — **complete**, tagged `v0.1`
 
 A local PWA where the user completes onboarding, enters or imports a real portfolio, sees professional-grade portfolio analysis with full data provenance, and receives simple, explained, deterministic decisions — in Italian and English, on Mac and iPhone.
 

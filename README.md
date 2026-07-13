@@ -32,11 +32,17 @@ See [`docs/ROADMAP.md`](docs/ROADMAP.md) for the full phase breakdown and
 
 ## Status
 
-**Phase 1 — Walking Skeleton.** FastAPI backend with SQLite/Alembic migrations, an
-installable dark-themed bilingual React PWA, app shell navigation, and real health/
-diagnostics/settings endpoints. No financial features yet — those start in Phase 2. See
-`docs/ARCHITECTURE.md` for a current snapshot and `docs/IMPLEMENTATION_PLAN.md` for the
-phase-by-phase log.
+**v0.1 complete (Phases 0-4).** Onboarding and financial profile, portfolios/positions/
+transactions with manual entry and CSV import, a provider-backed market-data layer with
+full provenance and a DEMO fallback, a quant library (returns, indicators, risk
+metrics), portfolio analysis (performance, risk, concentration, correlation, distance
+from goals), and a deterministic, explained decision engine (BUY / BUY_GRADUALLY / HOLD
+/ REDUCE / SELL / AVOID / WAIT) with a three-level (In brief / Why / Full analysis) UI —
+in Italian and English, on Mac and iPhone. See `docs/DELIVERY_REPORT.md` for the full
+v0.1 delivery summary, `docs/ARCHITECTURE.md` for the current technical snapshot, and
+`docs/IMPLEMENTATION_PLAN.md` for the phase-by-phase log. User-facing walkthroughs:
+`docs/USER_GUIDE_EN.md` / `docs/USER_GUIDE_IT.md`. Known gaps and simplifications:
+`docs/LIMITATIONS.md`.
 
 ## Repository layout
 

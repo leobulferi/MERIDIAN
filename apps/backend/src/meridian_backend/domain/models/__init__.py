@@ -15,6 +15,12 @@ from meridian_backend.domain.models.core import (
     UserSettings,
     utcnow,
 )
+from meridian_backend.domain.models.decision import (
+    Decision,
+    DecisionAction,
+    DecisionEvidence,
+    EvidenceKind,
+)
 from meridian_backend.domain.models.instrument import (
     ASSET_CLASS_CAPABILITY,
     AssetClass,
@@ -53,8 +59,12 @@ __all__ = [
     "CapabilityStatus",
     "CashBalance",
     "ComplexityPreference",
+    "Decision",
+    "DecisionAction",
+    "DecisionEvidence",
     "DrawdownReaction",
     "EmploymentStability",
+    "EvidenceKind",
     "ExperienceLevel",
     "FinancialProfile",
     "Goal",

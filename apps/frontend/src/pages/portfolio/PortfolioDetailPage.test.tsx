@@ -130,6 +130,11 @@ describe('PortfolioDetailPage positions valuation', () => {
       page: 1,
       page_size: 20,
     } satisfies Page<Transaction>)
+    // DecisionsSection/PortfolioAnalysisSection (Phase 4) fire their own queries —
+    // keep them pending so this test stays isolated to positions valuation and never
+    // depends on whether a real backend happens to be reachable.
+    vi.spyOn(api, 'listDecisions').mockReturnValue(new Promise(() => {}))
+    vi.spyOn(api, 'getPortfolioAnalysis').mockReturnValue(new Promise(() => {}))
 
     renderAtPortfolio(1)
 

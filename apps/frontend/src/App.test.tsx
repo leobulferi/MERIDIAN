@@ -18,6 +18,7 @@ describe('App navigation', () => {
     vi.spyOn(api, 'listPortfolios').mockReturnValue(pending())
     vi.spyOn(api, 'getProfile').mockReturnValue(pending())
     vi.spyOn(api, 'listGoals').mockReturnValue(pending())
+    vi.spyOn(api, 'getGlossary').mockReturnValue(pending())
     await i18n.changeLanguage('it')
   })
 
@@ -46,12 +47,8 @@ describe('App navigation', () => {
     expect(screen.getByRole('heading', { name: 'Mercati' })).toBeInTheDocument()
   })
 
-  it.each([['/learn', 'Impara']])(
-    'renders the coming-later placeholder at %s',
-    (route, expectedTitle) => {
-      renderWithProviders(<App />, { route })
-      expect(screen.getByRole('heading', { name: expectedTitle })).toBeInTheDocument()
-      expect(screen.getByText('Disponibile in una versione futura')).toBeInTheDocument()
-    },
-  )
+  it('renders the Learn (glossary) page at /learn', () => {
+    renderWithProviders(<App />, { route: '/learn' })
+    expect(screen.getByRole('heading', { name: 'Impara' })).toBeInTheDocument()
+  })
 })

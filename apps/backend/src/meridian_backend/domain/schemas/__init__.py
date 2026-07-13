@@ -2,6 +2,16 @@
 
 from __future__ import annotations
 
+from meridian_backend.domain.schemas.analysis import (
+    ConcentrationMetrics,
+    CorrelationCluster,
+    GoalDistance,
+    NotComputableItem,
+    PerformanceSinceInception,
+    PortfolioAnalysis,
+    PositionDiagnostic,
+    RiskMetrics,
+)
 from meridian_backend.domain.schemas.core import (
     ComponentStatus,
     DatabaseStatus,
@@ -23,6 +33,14 @@ from meridian_backend.domain.schemas.dashboard import (
     DashboardResponse,
     GoalProgress,
 )
+from meridian_backend.domain.schemas.decision import (
+    DecisionConfidenceSchema,
+    DecisionRead,
+    EvidenceItemSchema,
+    GenerateDecisionsResponse,
+    UnsupportedInstrument,
+)
+from meridian_backend.domain.schemas.glossary import GlossaryEntry
 from meridian_backend.domain.schemas.instrument import (
     InstrumentCreate,
     InstrumentIdentifierRead,
@@ -73,17 +91,25 @@ __all__ = [
     "AllocationSlice",
     "CacheStatsSchema",
     "ComponentStatus",
+    "ConcentrationMetrics",
+    "CorrelationCluster",
     "CsvImportReport",
     "CsvPreviewResponse",
     "CsvRowResult",
     "CurrencyAmount",
     "DashboardResponse",
     "DatabaseStatus",
+    "DecisionConfidenceSchema",
+    "DecisionRead",
     "DiagnosticsResponse",
+    "EvidenceItemSchema",
     "FinancialProfileRead",
     "FinancialProfileUpdate",
     "FinancialProfileWithSummary",
+    "GenerateDecisionsResponse",
+    "GlossaryEntry",
     "GoalCreate",
+    "GoalDistance",
     "GoalProgress",
     "GoalRead",
     "GoalUpdate",
@@ -94,12 +120,16 @@ __all__ = [
     "InstrumentRead",
     "InstrumentSearchResultSchema",
     "NetworkUrls",
+    "NotComputableItem",
     "OhlcvBarSchema",
     "Page",
+    "PerformanceSinceInception",
+    "PortfolioAnalysis",
     "PortfolioCreate",
     "PortfolioRead",
     "PortfolioUpdate",
     "PositionCreate",
+    "PositionDiagnostic",
     "PositionRead",
     "PositionUpdate",
     "PositionValuation",
@@ -109,8 +139,10 @@ __all__ = [
     "ProviderStatusSchema",
     "ProvenanceSchema",
     "QuoteSchema",
+    "RiskMetrics",
     "TransactionCreate",
     "TransactionRead",
+    "UnsupportedInstrument",
     "UserSettingsRead",
     "UserSettingsUpdate",
 ]

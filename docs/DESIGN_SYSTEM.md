@@ -62,7 +62,11 @@ outside `ui/` (not generic enough to belong there): `ProvenanceBadge` (a thin `B
 wrapper mapping `FreshnessCategory` → variant) and `ProvenancePanel` (a fixed-layout
 detail block, not really a reusable "primitive"). `PriceChart` is a minimal hand-rolled
 SVG line chart — no charting library dependency, the lightest option for a single-series
-daily close-price line (see `docs/ARCHITECTURE.md`).
+daily close-price line (see `docs/ARCHITECTURE.md`). Phase 4 added `GlossaryTerm` — a
+thin `Tooltip` wrapper that underlines a term (dotted, `decoration-text-faint`) and
+shows its beginner title + definition from the `glossary.*` i18n namespace on
+hover/focus, used throughout the Portfolio Analysis section and reusable anywhere a
+technical term appears.
 
 ## Logo
 

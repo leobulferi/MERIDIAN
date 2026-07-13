@@ -27,6 +27,8 @@ import {
   useTransactionsQuery,
 } from '../../lib/queries'
 import { CsvImportPanel } from './CsvImportPanel'
+import { DecisionsSection } from './DecisionsSection'
+import { PortfolioAnalysisSection } from './PortfolioAnalysisSection'
 
 const TRANSACTION_TYPES: TransactionType[] = [
   'buy',
@@ -515,6 +517,10 @@ export function PortfolioDetailPage() {
           </div>
         )}
       </Card>
+
+      {/* Decisions + Analysis (Phase 4) */}
+      <DecisionsSection portfolioId={portfolioId} />
+      <PortfolioAnalysisSection portfolioId={portfolioId} />
 
       {/* Transactions */}
       <Card className="mb-6">

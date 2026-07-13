@@ -10,11 +10,12 @@ from meridian_backend.domain.schemas import (
     AccountUpdate,
     DashboardResponse,
     Page,
+    PortfolioAnalysis,
     PortfolioCreate,
     PortfolioRead,
     PortfolioUpdate,
 )
-from meridian_backend.domain.services import dashboard_service, portfolio_service
+from meridian_backend.domain.services import analysis_service, dashboard_service, portfolio_service
 
 router = APIRouter(prefix="/portfolios", tags=["portfolios"])
 
@@ -81,6 +82,14 @@ def get_dashboard_route(
 ) -> DashboardResponse:
     portfolio = portfolio_service.get_portfolio(session, portfolio_id)
     return dashboard_service.build_dashboard(session, portfolio)
+
+
+@router.get("/{portfolio_id}/analysis", response_model=PortfolioAnalysis)
+def get_portfolio_analysis_route(
+    portfolio_id: int, session: Session = Depends(get_session)
+) -> PortfolioAnalysis:
+    portfolio = portfolio_service.get_portfolio(session, portfolio_id)
+    return analysis_service.build_portfolio_analysis(session, portfolio)
 
 
 account_router = APIRouter(prefix="/accounts", tags=["portfolios"])

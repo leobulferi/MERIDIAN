@@ -15,11 +15,13 @@ currency total.
 from __future__ import annotations
 
 from collections import defaultdict
+from dataclasses import dataclass
 from datetime import UTC, datetime
 
 from sqlmodel import Session, select
 
 from meridian_backend.domain.models import (
+    Account,
     CashBalance,
     Goal,
     Instrument,
@@ -41,7 +43,28 @@ from meridian_backend.domain.services.transaction_service import to_transaction_
 _RECENT_TRANSACTIONS_LIMIT = 10
 
 
-def build_dashboard(session: Session, portfolio: Portfolio) -> DashboardResponse:
+@dataclass
+class ValuationTotals:
+    """Shared position-valuation aggregation, computed once and reused by both the
+    dashboard and the portfolio-analysis service — a single source of truth for "current
+    value" so the two surfaces can never silently disagree.
+    """
+
+    accounts: list[Account]
+    positions: list[Position]
+    position_values: dict[int, float]  # position.id -> current value (market or cost)
+    positions_with_market_data: int
+    positions_without_market_data: int
+    value_basis: str
+    invested_by_currency: dict[str, float]
+    current_value_by_currency: dict[str, float]
+    unrealized_pnl_by_currency: dict[str, float]
+    cash_by_currency: dict[str, float]
+    total_in_base_currency: float | None
+    total_in_base_currency_note: str | None
+
+
+def compute_valuation_totals(session: Session, portfolio: Portfolio) -> ValuationTotals:
     accounts = list_accounts(session, portfolio.id)  # type: ignore[arg-type]
     account_ids = [a.id for a in accounts]
 
@@ -55,26 +78,11 @@ def build_dashboard(session: Session, portfolio: Portfolio) -> DashboardResponse
         if account_ids
         else []
     )
-    transactions = (
-        list(
-            session.exec(
-                select(Transaction)
-                .where(Transaction.account_id.in_(account_ids))  # type: ignore[attr-defined]
-                .order_by(
-                    Transaction.transacted_at.desc(),  # type: ignore[attr-defined]
-                    Transaction.id.desc(),  # type: ignore[union-attr]
-                )
-                .limit(_RECENT_TRANSACTIONS_LIMIT)
-            ).all()
-        )
-        if account_ids
-        else []
-    )
 
     invested_by_currency: dict[str, float] = defaultdict(float)
     current_value_by_currency: dict[str, float] = defaultdict(float)
     unrealized_pnl_by_currency: dict[str, float] = defaultdict(float)
-    position_values: dict[int, float] = {}  # position.id -> its current value, computed once
+    position_values: dict[int, float] = {}
     positions_with_market_data = 0
     positions_without_market_data = 0
 
@@ -90,8 +98,6 @@ def build_dashboard(session: Session, portfolio: Portfolio) -> DashboardResponse
             position_values[position.id] = valuation.market_value  # type: ignore[index]
         else:
             positions_without_market_data += 1
-            # Honest fallback: this position's contribution to "current value" is its
-            # cost basis, not a fabricated market price.
             current_value_by_currency[position.currency] += cost_basis
             position_values[position.id] = cost_basis  # type: ignore[index]
 
@@ -123,6 +129,50 @@ def build_dashboard(session: Session, portfolio: Portfolio) -> DashboardResponse
         )
         total_in_base_note = None
 
+    return ValuationTotals(
+        accounts=accounts,
+        positions=positions,
+        position_values=position_values,
+        positions_with_market_data=positions_with_market_data,
+        positions_without_market_data=positions_without_market_data,
+        value_basis=value_basis,
+        invested_by_currency=dict(invested_by_currency),
+        current_value_by_currency=dict(current_value_by_currency),
+        unrealized_pnl_by_currency=dict(unrealized_pnl_by_currency),
+        cash_by_currency=dict(cash_by_currency),
+        total_in_base_currency=total_in_base_currency,
+        total_in_base_currency_note=total_in_base_note,
+    )
+
+
+def build_dashboard(session: Session, portfolio: Portfolio) -> DashboardResponse:
+    totals = compute_valuation_totals(session, portfolio)
+    accounts = totals.accounts
+    account_ids = [a.id for a in accounts]
+    positions = totals.positions
+    position_values = totals.position_values
+    current_value_by_currency = totals.current_value_by_currency
+    cash_by_currency = totals.cash_by_currency
+    total_in_base_currency = totals.total_in_base_currency
+    total_in_base_note = totals.total_in_base_currency_note
+
+    transactions = (
+        list(
+            session.exec(
+                select(Transaction)
+                .where(Transaction.account_id.in_(account_ids))  # type: ignore[attr-defined]
+                .order_by(
+                    Transaction.transacted_at.desc(),  # type: ignore[attr-defined]
+                    Transaction.id.desc(),  # type: ignore[union-attr]
+                )
+                .limit(_RECENT_TRANSACTIONS_LIMIT)
+            ).all()
+        )
+        if account_ids
+        else []
+    )
+
+    base = portfolio.base_currency
     asset_class_totals: dict[str, float] = defaultdict(float)
     base_currency_value_total = current_value_by_currency.get(base, 0.0)
     for position in positions:
@@ -187,7 +237,8 @@ def build_dashboard(session: Session, portfolio: Portfolio) -> DashboardResponse
         base_currency=base,
         has_data=has_data,
         total_invested_by_currency=[
-            CurrencyAmount(currency=c, amount=v) for c, v in sorted(invested_by_currency.items())
+            CurrencyAmount(currency=c, amount=v)
+            for c, v in sorted(totals.invested_by_currency.items())
         ],
         current_value_by_currency=[
             CurrencyAmount(currency=c, amount=v)
@@ -195,11 +246,11 @@ def build_dashboard(session: Session, portfolio: Portfolio) -> DashboardResponse
         ],
         total_unrealized_pnl_by_currency=[
             CurrencyAmount(currency=c, amount=v)
-            for c, v in sorted(unrealized_pnl_by_currency.items())
+            for c, v in sorted(totals.unrealized_pnl_by_currency.items())
         ],
-        value_basis=value_basis,
-        positions_with_market_data=positions_with_market_data,
-        positions_without_market_data=positions_without_market_data,
+        value_basis=totals.value_basis,
+        positions_with_market_data=totals.positions_with_market_data,
+        positions_without_market_data=totals.positions_without_market_data,
         total_in_base_currency=total_in_base_currency,
         total_in_base_currency_note=total_in_base_note,
         cash_by_currency=[

@@ -28,6 +28,10 @@ export const queryKeys = {
     ['positions', params] as const,
   transactions: (params: { accountId?: number; portfolioId?: number }) =>
     ['transactions', params] as const,
+  analysis: (portfolioId: number) => ['portfolios', portfolioId, 'analysis'] as const,
+  decisions: (portfolioId: number) => ['portfolios', portfolioId, 'decisions'] as const,
+  decision: (decisionId: number) => ['decisions', decisionId] as const,
+  glossary: ['glossary'] as const,
 }
 
 export function useHealthQuery() {
@@ -304,4 +308,57 @@ export function useClearCacheMutation() {
       void queryClient.invalidateQueries({ queryKey: ['providers'] })
     },
   })
+}
+
+// --- Portfolio analysis / decisions (Phase 4) ---
+
+export function usePortfolioAnalysisQuery(portfolioId: number) {
+  return useQuery({
+    queryKey: queryKeys.analysis(portfolioId),
+    queryFn: () => api.getPortfolioAnalysis(portfolioId),
+    enabled: portfolioId > 0,
+  })
+}
+
+export function useDecisionsQuery(portfolioId: number) {
+  return useQuery({
+    queryKey: queryKeys.decisions(portfolioId),
+    queryFn: () => api.listDecisions(portfolioId),
+    enabled: portfolioId > 0,
+  })
+}
+
+export function useAnalyzePortfolioMutation(portfolioId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: () => api.analyzePortfolio(portfolioId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.decisions(portfolioId) })
+    },
+  })
+}
+
+export function useDismissDecisionMutation(portfolioId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (decisionId: number) => api.dismissDecision(decisionId),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.decisions(portfolioId) })
+    },
+  })
+}
+
+export function useSnoozeDecisionMutation(portfolioId: number) {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ decisionId, until }: { decisionId: number; until: string }) =>
+      api.snoozeDecision(decisionId, until),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: queryKeys.decisions(portfolioId) })
+    },
+  })
+}
+
+export function useGlossaryQuery() {
+  return useQuery({ queryKey: queryKeys.glossary, queryFn: api.getGlossary })
 }

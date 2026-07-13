@@ -1,4 +1,4 @@
-# Architecture (as of Phase 3)
+# Architecture (as of Phase 4 / v0.1)
 
 Short, current snapshot of what actually exists. See `docs/ROADMAP.md` for what's
 planned and not yet built, and `CLAUDE.md` for the rules this architecture follows.
@@ -32,7 +32,8 @@ docs/, scripts/   Docs and dev scripts (setup/start/stop/test/backup/reset_demo)
   `user_settings`, `audit_event`); `0002_core_domain` (`financial_profile`, `goal`,
   `portfolio`, `account`, `instrument`, `instrument_identifier`, `position`,
   `transaction`, `cash_balance`); `0003_market_data` (`market_data_point`,
-  `provider_configuration`, `provider_health`).
+  `provider_configuration`, `provider_health`); `0004_decisions` (`decision`,
+  `decision_evidence`).
 - **Domain models** (`meridian_backend/domain/models/`, one module per concept):
   `core.py` (`User`, `UserSettings`, `AuditEvent`), `profile.py` (`FinancialProfile`,
   `Goal`), `portfolio.py` (`Portfolio`, `Account`), `instrument.py` (`Instrument`,
@@ -68,8 +69,37 @@ docs/, scripts/   Docs and dev scripts (setup/start/stop/test/backup/reset_demo)
   one `Position` honestly: `None` + a reason when no ticker/no data/unsupported asset
   class, a real number with `Provenance` otherwise — never fabricated), `dashboard_service.py`
   (aggregation using real market values where computable, honest mixed-currency
-  handling), `demo_service.py` (seeds/resets the DEMO portfolio through the same
-  transaction path as any real user, from `data/demo/portfolio_seed.json`).
+  handling; new in Phase 4: `compute_valuation_totals` is factored out as a shared helper
+  so `dashboard_service` and `analysis_service` can never silently disagree on "current
+  value"), `demo_service.py` (seeds/resets the DEMO portfolio through the same
+  transaction path as any real user, from `data/demo/portfolio_seed.json`),
+  `analysis_service.py` (new in Phase 4 — portfolio analysis: money-weighted return
+  (XIRR), risk metrics, concentration, correlation clusters, distance-from-goals; see
+  below), `decision_engine.py` (new in Phase 4 — orchestrates the decision engine: the
+  only layer that fetches data and persists decisions; see below).
+
+- **Quant library** (`meridian_backend/quant/`, new in Phase 4 — pure functions, no I/O,
+  no DB/session access): `types.py` (`NotComputable(reason, missing)` — every function
+  returns this instead of a fabricated number when inputs are missing or too short),
+  `returns.py` (simple/log/cumulative/annualized return, benchmark-relative return),
+  `indicators.py` (SMA, EMA, momentum, RSI, MACD, ATR, Bollinger Bands, realized/downside
+  volatility, drawdown series/max drawdown, volume trend), `risk.py` (portfolio
+  volatility, Sharpe, Sortino, Calmar, historical VaR/Expected Shortfall, correlation
+  matrix + threshold clustering, concentration top-N/HHI), `xirr.py` (money-weighted
+  return via `scipy.optimize.brentq`). Conventions (drawdown/VaR/ES ≤ 0, HHI on the 0-1
+  scale, minimum sample sizes per function) are documented in `docs/QUANT_MODELS.md`.
+  Uses `numpy`/`pandas`/`scipy` (added as backend runtime dependencies this phase).
+
+- **Decision engine** (`meridian_backend/decisions/`, new in Phase 4 — pure model/ensemble
+  logic, separate from `domain/services/decision_engine.py`'s I/O orchestration):
+  `types.py` (`EvidenceItem` — an i18n code + params, never server-rendered prose;
+  `ModelResult`; `DecisionResult`), `models.py` (five model modules: trend, momentum,
+  volatility state, portfolio fit, data confidence — each pure, each returns
+  `ModelResult | NotComputable`), `ensemble.py` (documented fixed weights, action
+  thresholds, and the hard safeguards: confidence is a multiplicative function of data
+  quality so it provably cannot rise when data quality falls; DEMO/stale data caps
+  confidence and forbids new-money actions; a hard concentration breach forces AVOID).
+  Full design and weights are documented in `docs/QUANT_MODELS.md`.
 - **API** (`api/v1/`): versioned under `/api/v1`.
   - `GET /system/health`, `GET /system/diagnostics` — real backend/DB/migration status,
     demo-mode flag, and (diagnostics only) environment info + LAN URLs for iPhone access.
@@ -103,6 +133,17 @@ docs/, scripts/   Docs and dev scripts (setup/start/stop/test/backup/reset_demo)
     Phase 2). `GET /providers`, `PUT /providers/{name}/configuration`,
     `POST /providers/{name}/test`, `GET /providers/cache/stats`,
     `POST /providers/cache/clear`.
+  - **New in Phase 4:** `GET /portfolios/{id}/analysis` (the `PortfolioAnalysis`
+    schema — performance since inception, risk metrics, concentration, correlation
+    clusters, distance-from-goals, per-position diagnostics, all with honest
+    `not_computable` states). `POST /portfolios/{id}/decisions/analyze` ("Analyze my
+    portfolio" — runs the ensemble for every base-currency `CapabilityStatus.FULL`
+    position and persists fresh `Decision` rows, append-only like `Transaction`),
+    `GET /portfolios/{id}/decisions` (latest non-dismissed, non-snoozed decision per
+    position), `GET /decisions/{id}`, `POST /decisions/{id}/dismiss`,
+    `POST /decisions/{id}/snooze`. `GET /glossary` (the static term registry —
+    `meridian_backend/glossary.py`; text lives client-side in the `glossary.*` i18n
+    namespace, not a DB table, since it's reference content, not user data).
 - **Errors:** every error response is `{"error": {"code", "message", "details"}}`
   (`meridian_backend/errors.py`), registered as FastAPI exception handlers for
   validation errors, HTTP exceptions, domain invariant violations (`DomainError` — e.g.
@@ -129,38 +170,45 @@ docs/, scripts/   Docs and dev scripts (setup/start/stop/test/backup/reset_demo)
 - **i18n:** `src/i18n/` — Italian (default) and English resources bundled synchronously
   (no lazy backend), persisted to `localStorage` on change and synced from/to the
   backend's `UserSettings.language` in the Settings page. Locale-aware number/currency/
-  date/percent formatting lives in `src/lib/format.ts`. 340 keys per locale as of Phase 3
-  (full IT/EN parity verified programmatically), covering onboarding, portfolio, CSV
-  import, Markets, provenance, and the Settings → Providers section.
+  date/percent formatting lives in `src/lib/format.ts`. 602 keys per locale as of Phase 4
+  (up from 340; full IT/EN parity verified programmatically), covering onboarding,
+  portfolio, CSV import, Markets, provenance, Settings → Providers, and (new)
+  `decisions.*` (action labels, evidence/risk/assumption/invalidation codes — the same
+  i18n-key-driven pattern already used for `ProfileInconsistency`), `analysis.*`, and
+  `glossary.*`.
 - **API client:** `src/lib/api.ts` (typed `fetch` wrapper, throws a typed `ApiError` for
   the backend's error envelope, plus `FormData` helpers for CSV upload) +
   `src/lib/queries.ts` (TanStack Query hooks for every endpoint). Base URL defaults to
   the same host the page was loaded from, port `8000` — this is what makes the same
   build work from `localhost` and from a LAN IP (iPhone) without configuration.
 - **Shared types:** `packages/shared/src/types.ts` is a hand-written mirror of the
-  backend's Pydantic schemas (~470 lines as of Phase 3), imported via the
+  backend's Pydantic schemas (~650 lines as of Phase 4), imported via the
   `@meridian/shared` path alias (see `vite.config.ts` / `tsconfig.app.json`). Kept
-  hand-written through three phases now rather than switching to OpenAPI codegen;
-  revisit before Phase 4's decision-engine output schema.
+  hand-written through four phases now rather than switching to OpenAPI codegen — the
+  decision-engine output schema (`Decision`, `EvidenceItem`, `DecisionConfidence`) was
+  added by hand the same way.
 - **Design system:** `src/components/ui/` — Button, Card, Input, Select, Badge,
   Skeleton, EmptyState, ErrorState, PageHeader, Tooltip. Documented in
-  `docs/DESIGN_SYSTEM.md`. Phase 3 added two provenance-specific components outside
-  `ui/` (they're domain-aware, not generic primitives): `ProvenanceBadge.tsx` (compact
-  freshness label) and `ProvenancePanel.tsx` (full detail: provider, freshness, market
-  timestamp, retrieved-at, quality score, error).
+  `docs/DESIGN_SYSTEM.md`. Phase 3 added `ProvenanceBadge.tsx`/`ProvenancePanel.tsx`;
+  Phase 4 added `GlossaryTerm.tsx` (wraps a term in a dotted-underline `Tooltip` showing
+  its beginner definition — CLAUDE.md §8).
 - **App shell & routing:** `src/app/AppShell.tsx` (desktop sidebar / mobile bottom nav)
-  + `src/App.tsx` (routes). Functional as of Phase 3: Home (portfolio dashboard with
-  real market valuation), Settings (incl. Providers section), `/onboarding`,
-  `/portfolio` + `/portfolio/:id`, and **new:** `/markets` (instrument search) +
-  `/markets/:symbol` (quote, price chart, provenance panel). Only Learn still renders
-  `ComingLaterPage`.
+  + `src/App.tsx` (routes). As of Phase 4, every nav item is a real screen — Home
+  (dashboard + decisions/risk-flags/freshness summary), Portfolio (list + detail, now
+  including Decisions and Analysis sections), Markets, **Learn** (now the real glossary
+  page, replacing `ComingLaterPage`), Settings. `ComingLaterPage.tsx` is kept, unused for
+  now, for the next nav item the roadmap adds in v0.2+.
 - **Portfolio screens** (`src/pages/portfolio/`): `PortfolioListPage`,
-  `PortfolioDetailPage` (accounts, positions table — now showing market value,
-  unrealized P&L, and a freshness badge per position, honestly labeled "not computable"
-  when no price is available — transactions table + log-transaction form with a
-  search-or-create instrument picker for BUY/SELL), `CsvImportPanel` (upload →
-  column-mapping → dry-run validate → commit, with a per-row accepted/rejected report).
-- **Markets screens** (`src/pages/markets/`, new in Phase 3): `MarketsSearchPage`
+  `PortfolioDetailPage` (accounts, positions table, transactions table + log-transaction
+  form, CSV import — plus, new in Phase 4, `DecisionsSection` and
+  `PortfolioAnalysisSection`, added as sibling components below the positions table).
+  `DecisionsSection.tsx`: an "Analyze my portfolio" button, ranked decision cards with
+  three-level disclosure (In brief / Why / Full analysis), dismiss/snooze actions, and an
+  honest "not analyzed" list for unsupported instruments. `PortfolioAnalysisSection.tsx`:
+  performance since inception, risk metrics, concentration, correlation clusters,
+  distance-from-goals, per-position diagnostics, and a data-quality badge — every block
+  shows its own `not_computable_reason` instead of a blank or fabricated number.
+- **Markets screens** (`src/pages/markets/`, Phase 3): `MarketsSearchPage`
   (free-text instrument search via `/market-data/search`), `MarketsInstrumentPage`
   (latest quote, `PriceChart`, and a `ProvenancePanel` for both the quote and the
   history response — they can differ, e.g. a fresh quote with slightly older cached
@@ -168,22 +216,31 @@ docs/, scripts/   Docs and dev scripts (setup/start/stop/test/backup/reset_demo)
 - **Onboarding** (`src/pages/OnboardingPage.tsx`): a 5-step wizard (basics, safety net,
   capital & goals, risk profile, summary) over `FinancialProfile` + `Goal`; the summary
   step surfaces the backend's willingness/ability/required-risk badges and
-  inconsistency findings, each with a beginner explanation via i18n (CLAUDE.md §8).
-- **Settings → Providers** (`src/pages/ProvidersSection.tsx`, new in Phase 3): status +
+  inconsistency findings, each with a beginner explanation via i18n (CLAUDE.md §8). The
+  decision engine's per-instrument sizing (Phase 4) reuses this same `required`
+  `RiskLevel` to set the position-weight cap — see `docs/QUANT_MODELS.md`.
+- **Settings → Providers** (`src/pages/ProvidersSection.tsx`, Phase 3): status +
   quota + last success/error for each provider, an API key entry field + save + enable
   toggle + connection-test button for Alpha Vantage, and cache stats + a clear-cache
   action.
+- **Learn / Glossary** (`src/pages/LearnPage.tsx`, new in Phase 4): fetches
+  `GET /glossary`, groups terms by category, each in an expandable card showing
+  definition / why it matters / limitation / example / formula (text from the
+  `glossary.*` i18n namespace, keyed by `term_id`).
 
 ## What is explicitly not here yet
 
-No quant calculations or decision engine — those start in Phase 4 (`docs/ROADMAP.md`).
-Only one real market-data provider is wired up (Alpha Vantage, EOD-only free tier);
-Frankfurter (ECB FX rates) was verified reachable but deliberately not implemented this
-phase (see `docs/DATA_PROVIDERS.md`) — multi-currency portfolios still show correct
-per-currency breakdowns but an honest `null` combined total rather than a fabricated
-FX-converted figure. No scheduler/polling — all market data is fetched on demand,
-cached, and quota-tracked (Low Resource Mode, CLAUDE.md §3). Transactions cannot be
-edited or deleted once recorded. `SYMBOL_SEARCH` (Alpha Vantage's instrument search) was
-implemented per its documentation but not live-tested this session (to avoid spending
-quota during development) — only `GLOBAL_QUOTE` and `TIME_SERIES_DAILY_ADJUSTED` were
-live-verified; see `docs/DATA_PROVIDERS.md`.
+No live trading, paper trading, backtesting, Monte Carlo, portfolio-builder
+optimization, LLM/agent anything, watchlists/screeners, news, scheduler/notifications, or
+adaptive/ML weighting — all out of v0.1 scope per `docs/ROADMAP.md`. Decisions are
+generated only for instruments **already held** in the analyzed portfolio (no
+watchlist/screener exists to recommend a new purchase from scratch). Only one real
+market-data provider is wired up (Alpha Vantage, EOD-only free tier); multi-currency
+portfolios still show correct per-currency breakdowns but an honest `null` combined
+total (and correspondingly `not_computable` performance/risk figures) rather than a
+fabricated FX-converted number. No scheduler/polling — all market data and all decisions
+are generated on demand (Low Resource Mode, CLAUDE.md §3). Portfolio-level risk metrics
+use a static current-weight approximation (not a historically-rebalanced index — v0.1
+doesn't store historical weight snapshots). The goal-projection assumed return (4%/yr)
+is a single global constant, not adjusted per goal's required risk level. See
+`docs/LIMITATIONS.md` for the complete, explicit v0.1 boundary list.

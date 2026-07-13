@@ -2,7 +2,9 @@ from fastapi import APIRouter
 
 from meridian_backend.api.v1 import (
     csv_import,
+    decisions,
     demo,
+    glossary,
     goals,
     instruments,
     market_data,
@@ -27,3 +29,5 @@ api_router.include_router(csv_import.router)
 api_router.include_router(demo.router)
 api_router.include_router(market_data.router)
 api_router.include_router(providers.router)
+api_router.include_router(decisions.router)
+api_router.include_router(glossary.router)

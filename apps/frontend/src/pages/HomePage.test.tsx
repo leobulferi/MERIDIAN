@@ -122,6 +122,10 @@ describe('HomePage', () => {
         page_size: 20,
       })
       vi.spyOn(api, 'getDashboard').mockResolvedValue(POPULATED_DASHBOARD)
+      // HomeDecisionsSummary (Phase 4) fires its own queries — keep them pending so
+      // this test stays isolated to the dashboard section.
+      vi.spyOn(api, 'listDecisions').mockReturnValue(new Promise(() => {}))
+      vi.spyOn(api, 'getPortfolioAnalysis').mockReturnValue(new Promise(() => {}))
 
       renderWithProviders(<HomePage />)
 
@@ -144,6 +148,8 @@ describe('HomePage', () => {
         is_demo: false,
         has_data: false,
       })
+      vi.spyOn(api, 'listDecisions').mockReturnValue(new Promise(() => {}))
+      vi.spyOn(api, 'getPortfolioAnalysis').mockReturnValue(new Promise(() => {}))
 
       renderWithProviders(<HomePage />)
 

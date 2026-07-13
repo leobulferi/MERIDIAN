@@ -784,3 +784,307 @@ a complete `Provenance`; `scripts/test.sh` passes, the production build succeeds
 migrations apply cleanly from every prior checkpoint, and `git status` is clean with no
 cached market data or API keys committed (`data/local/`, `.env` remain gitignored;
 `ProviderConfiguration.api_key` lives only in the local SQLite file).
+
+## Phase 4 — Quantitative Engine, Portfolio Analysis, Deterministic Decisions (v0.1 completion)
+
+### Assumptions
+
+- Gate verified at session start: `bash scripts/test.sh` passed (81 backend + 33
+  frontend tests, lint/type-check clean) and tag `phase-3-complete` exists.
+- The existing `FinancialProfile`/`Goal`/`ProfileSummary` (willingness/ability/required
+  `RiskLevel`) from Phase 2 is the "profile risk budget" concept the prompt refers to —
+  Phase 4 builds on it rather than inventing a parallel system. `profile_service._required()`
+  is explicitly documented in its own docstring as a placeholder for real quant
+  modeling; Phase 4's goal-projection logic (below) replaces its use for distance-from-goal
+  math while leaving the willingness/ability/required triad itself untouched (out of
+  scope to redesign this phase).
+- Decisions are generated only for instruments **already held** in the analyzed
+  portfolio, gated to `CapabilityStatus.FULL` (equities/ETFs). v0.1 has no
+  watchlist/screener (explicitly out of scope), so there is no candidate universe of
+  not-yet-held instruments to recommend buying from scratch — `BUY`/`BUY_GRADUALLY`
+  mean "increase this existing holding."
+- Target hardware (2019 Intel i5, 8GB RAM) bounds quant computation: history windows
+  capped at 252 trading days (~1 year), portfolio-level risk metrics computed
+  sequentially (matching the existing valuation pattern), no vectorized whole-market
+  scans.
+
+### Decisions
+
+**Dependencies.** Added `numpy`, `pandas`, `scipy` as backend runtime dependencies (all
+verified installing cleanly on this Intel Mac in a `pip install` — same architecture as
+the target hardware). `statsmodels`/`scikit-learn` are **not** added — nothing in this
+phase's scope (returns, indicators, VaR/ES, correlation, Sharpe/Sortino/Calmar, rule-based
+ensemble) needs them; CLAUDE.md §4 lists them as "later."
+
+**Quant library (`apps/backend/src/meridian_backend/quant/`) — pure functions, no I/O,
+no DB/session access.** Every function takes plain arrays/lists and returns either a
+value or a typed `NotComputable(reason: str, missing: list[str])` — modeled as a
+dataclass, with call sites using `isinstance` narrowing (mirrors the existing
+`PositionValuation` "never fabricate, return `None` + reason" pattern from Phase 3, made
+generic and reusable). Conventions documented in `docs/QUANT_MODELS.md`:
+- Returns are simple returns `(p1-p0)/p0` unless a function name says "log".
+- Drawdown and max-drawdown are ≤ 0 (a decline is negative).
+- Historical VaR/Expected Shortfall are ≤ 0, reported at the *loss* end of the historical
+  return distribution (e.g. VaR 95% = the 5th percentile historical return) — never
+  flipped to a positive "amount at risk" number, to keep the sign convention consistent
+  with drawdown.
+- HHI is on the 0–1 scale (sum of squared *fractional* weights), not the 0–10,000 scale
+  some finance texts use — documented explicitly to avoid ambiguity.
+- Minimum sample sizes are enforced per-function (e.g. 60 daily bars for trend/volatility,
+  126 for momentum, 2 assets for correlation) and under-sized input returns
+  `NotComputable`, never a partially-correct number.
+
+**Portfolio analysis service (`domain/services/analysis_service.py`).**
+- *Performance since inception*: a real money-weighted return (XIRR), not a label-only
+  approximation. Cash flows = external `DEPOSIT`/`WITHDRAWAL` transactions (BUY/SELL are
+  internal to the portfolio and excluded) plus current total market value as a final
+  synthetic cash flow at "today"; solved via `scipy.optimize.brentq` bracketed in
+  [-99.99%, +1000%] annualized. `NotComputable` if no external cash flows exist, if
+  current value isn't computable, or if the bracket doesn't contain a root. Documented
+  as "money-weighted return (XIRR approximation): dividends retained as cash are not
+  separately tracked as flows; multi-currency portfolios compute XIRR per currency."
+- *Risk metrics* (volatility, Sharpe, Sortino, Calmar, historical VaR/ES): built from a
+  portfolio-level daily return series = the **current** (today's) position weights
+  applied statically to each position's historical daily returns — documented explicitly
+  as "static current-weight approximation, not a historically-rebalanced index," since
+  v0.1 doesn't store historical weight snapshots. Positions without price history are
+  excluded from the risk calc and listed in `not_computable` with a reason; if fewer than
+  2 positions have history, portfolio risk metrics are `NotComputable` outright rather
+  than computed from a single instrument and presented as "portfolio" risk.
+- *Concentration*: top-N weight (N=3) and HHI (0–1 scale) from current market-value
+  weights (cost-basis fallback per-position, same rule as the dashboard).
+- *Correlation clusters*: pairwise return correlation matrix, simple union-find grouping
+  at threshold `|r| > 0.7` (documented, not a statistically fitted cutoff).
+- *Distance from goals*: replaces `profile_service._required()`'s crude coverage ratio
+  with a real projection — future value of current holdings + a monthly-contribution
+  annuity, compounded monthly at a **documented, conservative, explicitly labeled
+  assumption** (`ASSUMED_ANNUAL_RETURN_PCT = 4.0`, real assumption not derived from the
+  user's actual portfolio, since a self-referential "assume your own CAGR" projection
+  would overstate confidence) over the goal's horizon. Labeled
+  `assumption:documented_fixed_rate`, never called a forecast, per CLAUDE.md §1/§4.
+- Every analysis result carries `data_quality_score`/`data_quality_label` (derived from
+  the average `quality_score`/freshness mix of the price data actually used) and a
+  `not_computable: list[{metric, reason}]` — nothing is silently omitted.
+
+**Decision engine (`domain/services/decision_engine.py`).** Five model modules, each a
+pure function over already-fetched data (bars/provenance/portfolio context), returning a
+shared `ModelResult(score: float [-1,1], direction, confidence: float [0,1], evidence,
+risks, data_requirements, missing_data, horizon, model_version)`:
+1. **Trend** — price vs SMA50/SMA200 regime.
+2. **Momentum** — 6–12m risk-adjusted return (return ÷ realized volatility over the same
+   window).
+3. **Volatility state** — short-window (20d) realized vol vs its own longer-run (252d)
+   level; elevated vol is treated as a caution signal, not a view on direction.
+4. **Portfolio fit** — whether growing this position would breach a concentration cap
+   (single-position weight cap; band scales with the profile's `required` `RiskLevel`).
+5. **Data confidence** — pure function of provenance freshness/quality_score/source_type;
+   contributes no directional score (always `direction="neutral"`, `score=0`) — it only
+   sets the data-quality confidence dimension and the hard staleness cap below.
+
+**Ensemble** (documented weights in code and `docs/QUANT_MODELS.md`, no ML/adaptation):
+`combined_score = Σ weight_i · score_i` over trend(0.30)/momentum(0.30)/volatility(0.15)/
+portfolio_fit(0.25), renormalized over whichever subset is actually computable (missing
+models are listed, never silently zero-filled). Action thresholds on `combined_score`:
+`≥0.5` BUY, `[0.15,0.5)` BUY_GRADUALLY, `(-0.15,0.15)` HOLD, `(-0.5,-0.15]` REDUCE,
+`≤-0.5` SELL — with two documented overrides: a hard concentration breach forces AVOID
+regardless of score, and overall confidence below a floor forces WAIT. Confidence is
+decomposed as `overall = data_quality · (0.4 + 0.3·model_agreement + 0.3·portfolio_fit_confidence)`
+— a multiplicative form chosen specifically because it is provably monotonic
+non-decreasing in `data_quality` holding the other two fixed, which is what makes the
+"confidence never rises when data quality falls" invariant (§10 of the prompt)
+mechanically true rather than merely tested-in-by-coincidence; this is additionally
+covered by a property test.
+
+**Hard safeguards** (tested):
+- If the underlying quote/history provenance freshness is `DEMO`/`SIMULATED`, or
+  `source_type` is stale `CACHE` below the quality-decay threshold, `confidence.overall`
+  is capped and the action is restricted to `{HOLD, WAIT, REDUCE, SELL, AVOID}` — a raw
+  BUY/BUY_GRADUALLY signal is downgraded to HOLD with a stated limitation. No new-money
+  recommendation is ever issued off unverified data.
+- Instruments outside `CapabilityStatus.FULL` never reach the ensemble; the API returns
+  an explicit "analysis not supported for this asset class yet" entry instead of a
+  `Decision` row.
+- `Decision.is_demo` is set whenever the portfolio is a demo portfolio *or* any input
+  provenance is `DEMO`, and the frontend watermarks such cards accordingly.
+- Sizing (`indicative_amount`) uses a simple documented fixed-percentage rule (not an
+  optimizer, which is out of scope until v0.2's portfolio builder): available budget is
+  `profile.monthly_contribution` for BUY_GRADUALLY or a conservative multiple of it for a
+  one-off BUY, capped at a max-position-fraction of total portfolio value that scales
+  with the profile's `required` `RiskLevel` (5% / 8% / 12% for LOW/MEDIUM/HIGH). Missing
+  profile data → `indicative_amount: null` with a reason; the action/analysis are still
+  returned (sizing is not a gate on the rest of the decision).
+
+**Persistence.** New tables `decision` and `decision_evidence` (migration `0004`, down
+from head `437c94a8ddda`). `Decision` stores an `inputs_snapshot_json` (the bars window,
+provenance, and profile fields actually used) so a future journal/performance-tracking
+phase can replay exactly what informed a given call, per CLAUDE.md §9. Each
+"Analyze my portfolio" run inserts fresh rows (append-only, matching the ledger
+pattern already used for `Transaction`); listing returns only the latest
+non-dismissed row per instrument. Dismiss/snooze are stored fields, not deletes.
+
+**Explanations.** Evidence/risk/assumption/invalidation items are coded
+(`{code, params}`), translated client-side via i18n — the same pattern already used for
+`ProfileInconsistency` — rather than generating prose server-side in two languages. This
+keeps the deterministic-core/UI boundary clean (CLAUDE.md §4) and reuses an established
+convention instead of inventing a second one.
+
+**Glossary.** Implemented as a static, versioned list in
+`quant/glossary.py` (term id, category, formula) rather than a DB table/migration —
+glossary content is reference content, not user data, so it doesn't need persistence;
+text (definition/why-it-matters/limitation/example) lives in a new `glossary.*` i18n
+namespace, keyed by term id, following the existing namespace-per-JSON-file convention.
+Served at `GET /api/v1/glossary`; the `/learn` route (already a stubbed nav item since
+Phase 1) becomes the real Learn/Glossary page instead of `ComingLaterPage`.
+
+**UI placement.** No new nav item: "Decisions" and "Portfolio analysis" are new sections
+inside the existing `PortfolioDetailPage` (mirroring how `CsvImportPanel`/
+`ProvidersSection` were added as sibling components in earlier phases), since v0.1 is
+single-portfolio-centric and a global nav entry would imply a cross-portfolio view that
+doesn't exist yet. Home v2 composes the existing dashboard query with the new decisions
+list (no new dedicated home endpoint) to surface top decisions, a concentration/volatility
+risk flag, and a freshness summary.
+
+**API routes added**: `GET /portfolios/{id}/analysis`; `POST
+/portfolios/{id}/decisions/analyze`, `GET /portfolios/{id}/decisions`, `GET
+/decisions/{id}`, `POST /decisions/{id}/dismiss`, `POST /decisions/{id}/snooze`; `GET
+/glossary`.
+
+### Risks / limitations (identified during planning, to confirm during implementation)
+
+- Static current-weight risk metrics (not historically-rebalanced) will overstate or
+  understate historical risk versus what the portfolio's actual weights were at each
+  past date — documented, not silently presented as more precise than it is.
+- XIRR via Brent's method can fail to bracket a root for pathological cash-flow patterns
+  (e.g. a single very recent deposit) — handled as `NotComputable`, not a crash or a
+  wrong number.
+- The assumed 4%/yr goal-projection rate is a single global constant in v0.1, not
+  risk-profile-adjusted (e.g. same rate whether the goal's required risk is LOW or HIGH)
+  — flagged as a known simplification in `docs/LIMITATIONS.md`.
+- Alpha Vantage's free-tier 25 req/day quota is easily exhausted by portfolio analysis if
+  many positions each need a fresh 252-day history — the existing 20h cache mitigates
+  repeat calls within a day, but a first analysis of a large real portfolio may hit the
+  quota and fall back to demo/cache honestly (not silently) for the remaining positions.
+
+### Tests
+
+**Backend (154 total, was 81):** 38 known-value/property tests for the quant library
+(`test_quant.py` — every `returns`/`indicators`/`risk`/`xirr` function, including the
+hard invariants: max drawdown ≤ 0, historical VaR ≤ 0, `NotComputable` on undersized
+input); 19 decision-model/ensemble tests (`test_decision_models.py` — known-value checks
+per model, ensemble determinism, and every hard safeguard: confidence-never-rises-when-
+data-quality-falls as a property test, concentration breach → AVOID, DEMO/stale data
+never recommends new money, low confidence → WAIT); 7 portfolio-analysis endpoint tests
+(`test_analysis.py` — real HTTP calls against the demo portfolio, exercising
+concentration/risk/correlation/XIRR/goal-projection with real computed numbers, not
+mocks); 8 decisions-endpoint tests (`test_decisions.py` — analyze/list/get/dismiss/
+snooze, unsupported-asset-class refusal, DEMO watermarking, append-only persistence,
+evidence-row persistence) + 1 glossary-endpoint test; plus 1 new migration-baseline test
+(`test_migration_up_from_phase_3_baseline`). All follow the existing black-box,
+real-HTTP-client, known-value-assertion convention from prior phases.
+
+**Frontend (42 total, was 33):** `DecisionsSection.test.tsx` (5 — empty state, decision
+card rendering with action/confidence/DEMO watermark, full-analysis expansion,
+"Analyze" triggering the mutation, dismiss-with-confirmation), `PortfolioAnalysisSection.test.tsx`
+(2 — honest not-computable states, real computed metrics with the data-quality badge),
+`LearnPage.test.tsx` (2 — category grouping + expand/collapse, error state). Two
+pre-existing test files (`PortfolioDetailPage.test.tsx`, `HomePage.test.tsx`) needed new
+mocks for the Phase-4 components they now render, following the exact test-isolation
+pattern fixed for `SettingsPage.test.tsx` at the end of Phase 3 (mock every query a
+rendered component can fire, even if the test doesn't assert on its data, so the suite
+never silently depends on whether a real backend happens to be reachable).
+
+### Hand/browser verification (this session)
+
+Playwright, both desktop (1280×900) and iPhone width (390×844), against the real dev
+servers and the pre-existing DEMO portfolio (one EUR-base-currency equity position with
+a ticker, `AAPL`, plus one ETF position without a ticker): navigated Home, Portfolio
+detail (positions, clicked "Analyze my portfolio" for real, expanded a decision's full
+analysis, Portfolio Analysis section, transactions, CSV import panel), Learn (expanded a
+glossary term), and Settings. Zero console/page errors across the entire desktop + mobile
+pass (`errors.length === 0`, captured programmatically).
+
+A real decision was generated end-to-end against the DEMO `AAPL` position: action
+`REDUCE` (100% concentration on one position, weight cap 5% since the profile is
+incomplete → hard concentration-adjacent scoring plus mixed trend/momentum signals),
+confidence 30% (capped at the DEMO ceiling), horizon "immediate to 1 month", a real
+entry-price range from ATR(14), full supporting/contrary evidence and invalidation
+conditions, all correctly localized in Italian. Home v2 showed the same decision, a
+concentration risk flag ("Rischio di concentrazione: la tua posizione principale è il
+100% del portafoglio."), and a DEMO freshness badge — all computed from real (if
+DEMO-sourced) numbers, nothing hand-wired for the demo.
+
+**One real bug found and fixed via this visual pass**: `decision.horizon` was being
+rendered as raw English text ("immediate to 1 month") even with the UI in Italian — the
+backend's `ensemble._horizon_and_review` returned English prose instead of a code.
+Fixed by changing it to return codes (`six_to_twelve_months`, `immediate_to_one_month`,
+`revisit_in_one_month`) translated client-side via `decisions.horizon_<code>`, matching
+every other evidence/risk/assumption string's i18n-key pattern; added the three
+translation keys to both locales and re-verified visually (confirmed the Italian text
+now reads "Immediato entro 1 mese"). This is exactly the kind of bug that command-line
+test assertions don't catch (the field held valid, non-empty text either way) but a
+real bilingual visual pass does — the reason CLAUDE.md requires browser verification for
+UI-facing work, not just green test output.
+
+Also re-verified the apparent bottom-nav-overlapping-content artifact in one full-page
+mobile screenshot was a Playwright screenshot-stitching artifact (`position: fixed` +
+`fullPage: true` renders the fixed element once, frozen mid-page, in the stitched
+image) and not a real runtime bug — confirmed with a second, viewport-sized (non-full-page)
+screenshot showing the existing `pb-24` bottom-padding spacer (unchanged from Phase 1)
+correctly preventing any overlap at actual viewport height.
+
+### Deviations from the prompt
+
+- The five decision models' internal `horizon` field (e.g. `"6-12 months"` on
+  `ModelResult`) is descriptive English text, not a code — deliberately, since it is
+  never serialized to the API or shown in the UI (only the ensemble-level
+  `DecisionResult.horizon`, which *is* a code, reaches the frontend). Documented in
+  `ModelResult`'s docstring to prevent future confusion if someone later surfaces it.
+- `docs/LIMITATIONS.md` is new this phase (the prompt's acceptance criteria required it
+  to exist and list excluded items; it didn't exist before Phase 4).
+- Glossary is a static Python list + i18n text (`meridian_backend/glossary.py` +
+  `glossary.*` namespace), not a DB table/migration — documented in
+  `docs/ARCHITECTURE.md`/`docs/QUANT_MODELS.md` as a deliberate choice: glossary content
+  is reference content, not user data, so it doesn't need persistence.
+- No new nav item for Decisions/Analysis — both are sections inside the existing
+  `PortfolioDetailPage`, since v0.1 is single-portfolio-centric. Documented in the
+  Assumptions above.
+
+### Phase 4 report (factual, this session)
+
+**Built:** a pure quant library (`meridian_backend/quant/` — returns, technical
+indicators, risk/portfolio metrics, XIRR), a portfolio analysis service (real
+money-weighted return, risk metrics from a static current-weight approximation,
+concentration, correlation clusters, goal-distance projection under a documented fixed
+assumption), a deterministic five-model decision engine
+(`meridian_backend/decisions/` — trend, momentum, volatility state, portfolio fit, data
+confidence) combined by a documented rule-based ensemble with tested hard safeguards
+(confidence provably cannot rise when data quality falls; DEMO/stale data forbids
+new-money actions; a hard concentration breach forces AVOID; unsupported asset classes
+never reach the ensemble), persisted `Decision`/`DecisionEvidence` records (migration
+`0004`, append-only like `Transaction`), a 22-term bilingual glossary served via
+`GET /glossary`, and six new API routes. Frontend: a Decisions section (ranked cards,
+three-level In brief/Why/Full-analysis disclosure, dismiss/snooze), a Portfolio Analysis
+section (all metrics above with honest not-computable states and `GlossaryTerm`
+tooltips), a Home v2 summary (top decisions, risk flags, freshness), and a real
+Learn/Glossary page replacing the `/learn` `ComingLaterPage` stub — 602 i18n keys per
+locale (up from 340, full IT/EN parity verified programmatically).
+
+**Tests added:** 73 backend (154 total, was 81) and 9 frontend (42 total, was 33) — see
+"Tests" above for the breakdown. All passing; ruff, mypy (strict, all 103 backend source
+files), eslint, and prettier all clean; production build succeeds; migrations verified
+up/down/up from empty and from every prior phase's baseline including the new
+`test_migration_up_from_phase_3_baseline`.
+
+**All Phase 4 acceptance criteria passed as specified:** real end-to-end analysis and
+decisions verified against the pre-existing DEMO portfolio with full three-level
+bilingual explanations and truthful freshness/confidence (hand-verified above, including
+one bug found and fixed via the visual pass); the same flow is credential-free on DEMO
+data, watermarked DEMO throughout, and never recommends new money from it; all stated
+invariants (confidence-vs-data-quality monotonicity, concentration-breach override,
+capability gating, append-only persistence) pass as automated tests, not just as design
+intentions; `docs/LIMITATIONS.md` lists every v0.1-excluded capability explicitly;
+`scripts/test.sh`, lint, type checks, and the production build all pass; the UI was
+verified at iPhone width (390px) with zero console errors; `git status` is clean with no
+secrets, caches, or local databases committed. `docs/DELIVERY_REPORT.md` (new, per the
+master spec §44 format) is the complete, factual v0.1 delivery summary.
+

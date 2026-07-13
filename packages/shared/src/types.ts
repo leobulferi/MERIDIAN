@@ -489,3 +489,150 @@ export interface DashboardResponse {
   recent_transactions: Transaction[]
   generated_at: string
 }
+
+// --- Portfolio analysis (Phase 4) ---
+
+export interface PerformanceSinceInception {
+  method: string
+  annualized_return_pct: number | null
+  not_computable_reason: string | null
+}
+
+export interface RiskMetrics {
+  window_days: number
+  positions_covered: number
+  positions_excluded: number
+  volatility_pct: number | null
+  sharpe: number | null
+  sortino: number | null
+  calmar: number | null
+  max_drawdown_pct: number | null
+  historical_var_95_pct: number | null
+  expected_shortfall_95_pct: number | null
+  not_computable_reason: string | null
+}
+
+export interface ConcentrationMetrics {
+  top_n: number
+  top_n_weight_pct: number | null
+  hhi: number | null
+  not_computable_reason: string | null
+}
+
+export interface CorrelationCluster {
+  members: string[]
+}
+
+export interface GoalDistance {
+  goal_id: number
+  name: string
+  target_amount: number
+  target_date: string | null
+  projected_value: number | null
+  assumed_annual_return_pct: number
+  status: 'on_track' | 'behind' | 'ahead' | null
+  gap_amount: number | null
+  not_computable_reason: string | null
+}
+
+export interface PositionDiagnostic {
+  position_id: number
+  instrument_name: string
+  weight_pct: number | null
+  volatility_pct: number | null
+  not_computable_reason: string | null
+}
+
+export interface NotComputableItem {
+  metric: string
+  reason: string
+}
+
+export interface PortfolioAnalysis {
+  portfolio_id: number
+  generated_at: string
+  data_quality_score: number | null
+  data_quality_label: 'good' | 'degraded' | 'poor' | 'unknown'
+  performance_since_inception: PerformanceSinceInception
+  allocation_by_asset_class: AllocationSlice[]
+  concentration: ConcentrationMetrics
+  correlation_clusters: CorrelationCluster[]
+  risk: RiskMetrics
+  goal_distance: GoalDistance[]
+  positions: PositionDiagnostic[]
+  not_computable: NotComputableItem[]
+}
+
+// --- Decisions (Phase 4) ---
+
+export type DecisionAction =
+  | 'buy'
+  | 'buy_gradually'
+  | 'hold'
+  | 'reduce'
+  | 'sell'
+  | 'avoid'
+  | 'wait'
+
+export interface EvidenceItem {
+  code: string
+  params: Record<string, number | string>
+}
+
+export interface DecisionConfidence {
+  overall: number
+  data_quality: number
+  model_agreement: number
+  portfolio_fit: number
+}
+
+export interface Decision {
+  id: number
+  portfolio_id: number
+  position_id: number
+  instrument_id: number
+  instrument_name: string
+  action: DecisionAction
+  current_weight_pct: number | null
+  target_weight_pct: number | null
+  indicative_amount: number | null
+  indicative_amount_currency: string | null
+  indicative_amount_not_computable_reason: string | null
+  entry_price_low: number | null
+  entry_price_high: number | null
+  horizon: string
+  review_date: string
+  confidence: DecisionConfidence
+  combined_score: number
+  freshness: FreshnessCategory
+  is_demo: boolean
+  model_version: string
+  supporting_evidence: EvidenceItem[]
+  contrary_evidence: EvidenceItem[]
+  major_risks: EvidenceItem[]
+  invalidation_conditions: EvidenceItem[]
+  assumptions: EvidenceItem[]
+  dismissed: boolean
+  snoozed_until: string | null
+  created_at: string
+}
+
+export interface UnsupportedInstrument {
+  instrument_id: number
+  instrument_name: string
+  reason: string
+}
+
+export interface GenerateDecisionsResponse {
+  decisions: Decision[]
+  unsupported: UnsupportedInstrument[]
+  generated_at: string
+}
+
+// --- Glossary (Phase 4) ---
+
+export interface GlossaryEntry {
+  term_id: string
+  category: 'returns' | 'risk' | 'indicators' | 'portfolio' | 'decisions'
+  formula: string | null
+}

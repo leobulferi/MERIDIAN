@@ -2,17 +2,137 @@ import type { Language } from '@meridian/shared/types'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
+import { ProvenanceBadge } from '../components/ProvenanceBadge'
 import { Badge } from '../components/ui/Badge'
 import { Button } from '../components/ui/Button'
 import { Card } from '../components/ui/Card'
 import { ErrorState } from '../components/ui/ErrorState'
 import { PageHeader } from '../components/ui/PageHeader'
 import { Skeleton } from '../components/ui/Skeleton'
-import { formatCurrency, formatDate } from '../lib/format'
-import { useDashboardQuery, useHealthQuery, usePortfoliosQuery } from '../lib/queries'
+import { formatCurrency, formatDate, formatNumber } from '../lib/format'
+import {
+  useDashboardQuery,
+  useDecisionsQuery,
+  useHealthQuery,
+  usePortfolioAnalysisQuery,
+  usePortfoliosQuery,
+} from '../lib/queries'
 
 function statusBadgeVariant(status: 'ok' | 'degraded'): 'success' | 'warning' {
   return status === 'ok' ? 'success' : 'warning'
+}
+
+const ACTION_VARIANT: Record<string, 'success' | 'warning' | 'danger' | 'neutral'> = {
+  buy: 'success',
+  buy_gradually: 'success',
+  hold: 'neutral',
+  reduce: 'warning',
+  sell: 'danger',
+  avoid: 'danger',
+  wait: 'neutral',
+}
+
+const CONCENTRATION_FLAG_THRESHOLD_PCT = 50
+const VOLATILITY_FLAG_THRESHOLD_PCT = 35
+
+function HomeDecisionsSummary() {
+  const { t, i18n } = useTranslation()
+  const language = i18n.language as Language
+  const portfoliosQuery = usePortfoliosQuery()
+  const portfolioId = portfoliosQuery.data?.items[0]?.id ?? -1
+  const decisionsQuery = useDecisionsQuery(portfolioId)
+  const analysisQuery = usePortfolioAnalysisQuery(portfolioId)
+
+  if (portfolioId < 0) return null
+
+  const decisions = decisionsQuery.data ?? []
+  const topDecisions = [...decisions]
+    .sort((a, b) => b.confidence.overall - a.confidence.overall)
+    .slice(0, 3)
+
+  const riskFlags: { code: string; params?: Record<string, string> }[] = []
+  const analysis = analysisQuery.data
+  if (analysis) {
+    const topWeight = analysis.concentration.top_n_weight_pct
+    if (topWeight !== null && topWeight >= CONCENTRATION_FLAG_THRESHOLD_PCT) {
+      riskFlags.push({ code: 'concentration', params: { pct: topWeight.toFixed(0) } })
+    }
+    const elevatedVolatility = analysis.positions.some(
+      (p) => p.volatility_pct !== null && p.volatility_pct > VOLATILITY_FLAG_THRESHOLD_PCT,
+    )
+    if (elevatedVolatility) riskFlags.push({ code: 'volatility' })
+  }
+
+  const freshnessSet = [...new Set(decisions.map((d) => d.freshness))]
+
+  if (decisions.length === 0 && riskFlags.length === 0) return null
+
+  return (
+    <Card className="mb-6">
+      <div className="mb-3 flex items-center justify-between">
+        <h2 className="text-base font-semibold text-text">{t('home.topDecisionsTitle')}</h2>
+        <Link to={`/portfolio/${portfolioId}`}>
+          <Button variant="secondary" size="sm">
+            {t('home.viewAllDecisions')}
+          </Button>
+        </Link>
+      </div>
+
+      {topDecisions.length === 0 ? (
+        <p className="mb-4 text-sm text-text-muted">{t('home.noDecisionsYet')}</p>
+      ) : (
+        <ul className="mb-4 flex flex-col gap-2">
+          {topDecisions.map((decision) => (
+            <li
+              key={decision.id}
+              className="flex items-center justify-between rounded-control bg-bg px-3 py-2 text-sm"
+            >
+              <span className="text-text">{decision.instrument_name}</span>
+              <div className="flex items-center gap-2">
+                <Badge variant={ACTION_VARIANT[decision.action] ?? 'neutral'}>
+                  {t(`decisions.action_${decision.action}`)}
+                </Badge>
+                <span className="text-text-faint">
+                  {formatNumber(decision.confidence.overall * 100, language, {
+                    maximumFractionDigits: 0,
+                  })}
+                  %
+                </span>
+              </div>
+            </li>
+          ))}
+        </ul>
+      )}
+
+      {riskFlags.length > 0 && (
+        <div className="mb-4">
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-faint">
+            {t('home.riskFlagsTitle')}
+          </p>
+          <ul className="flex flex-col gap-1">
+            {riskFlags.map((flag) => (
+              <li key={flag.code} className="text-sm text-warning">
+                {t(`home.riskFlag_${flag.code}`, flag.params)}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+
+      {freshnessSet.length > 0 && (
+        <div>
+          <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-text-faint">
+            {t('home.freshnessSummaryTitle')}
+          </p>
+          <div className="flex flex-wrap gap-2">
+            {freshnessSet.map((freshness) => (
+              <ProvenanceBadge key={freshness} freshness={freshness} />
+            ))}
+          </div>
+        </div>
+      )}
+    </Card>
+  )
 }
 
 function PortfolioDashboardSection() {
@@ -191,6 +311,8 @@ export function HomePage() {
       <PageHeader title={t('home.welcomeTitle')} description={t('app.tagline')} />
 
       <PortfolioDashboardSection />
+
+      <HomeDecisionsSummary />
 
       <Card className="mb-6">
         <div className="mb-4 flex items-center justify-between gap-3">

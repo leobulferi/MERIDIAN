@@ -1,8 +1,8 @@
 import { Route, Routes } from 'react-router-dom'
 
 import { AppShell } from './app/AppShell'
-import { ComingLaterPage } from './pages/ComingLaterPage'
 import { HomePage } from './pages/HomePage'
+import { LearnPage } from './pages/LearnPage'
 import { MarketsInstrumentPage } from './pages/markets/MarketsInstrumentPage'
 import { MarketsSearchPage } from './pages/markets/MarketsSearchPage'
 import { OnboardingPage } from './pages/OnboardingPage'
@@ -20,7 +20,7 @@ function App() {
         <Route path="/portfolio/:id" element={<PortfolioDetailPage />} />
         <Route path="/markets" element={<MarketsSearchPage />} />
         <Route path="/markets/:symbol" element={<MarketsInstrumentPage />} />
-        <Route path="/learn" element={<ComingLaterPage titleKey="nav.learn" />} />
+        <Route path="/learn" element={<LearnPage />} />
         <Route path="/settings" element={<SettingsPage />} />
       </Route>
     </Routes>

@@ -8,9 +8,12 @@ import type {
   CsvImportReport,
   CsvPreviewResponse,
   DashboardResponse,
+  Decision,
   DiagnosticsResponse,
   FinancialProfileUpdate,
   FinancialProfileWithSummary,
+  GenerateDecisionsResponse,
+  GlossaryEntry,
   Goal,
   GoalCreate,
   GoalUpdate,
@@ -21,6 +24,7 @@ import type {
   InstrumentSearchResult,
   Page,
   Portfolio,
+  PortfolioAnalysis,
   PortfolioCreate,
   PortfolioUpdate,
   Position,
@@ -193,6 +197,43 @@ export function getDashboard(portfolioId: number): Promise<DashboardResponse> {
 
 export function resetDemo(): Promise<Portfolio> {
   return request<Portfolio>('/api/v1/demo/reset', { method: 'POST' })
+}
+
+export function getPortfolioAnalysis(portfolioId: number): Promise<PortfolioAnalysis> {
+  return request<PortfolioAnalysis>(`/api/v1/portfolios/${portfolioId}/analysis`)
+}
+
+// --- Decisions (Phase 4) ---
+
+export function analyzePortfolio(portfolioId: number): Promise<GenerateDecisionsResponse> {
+  return request<GenerateDecisionsResponse>(`/api/v1/portfolios/${portfolioId}/decisions/analyze`, {
+    method: 'POST',
+  })
+}
+
+export function listDecisions(portfolioId: number): Promise<Decision[]> {
+  return request<Decision[]>(`/api/v1/portfolios/${portfolioId}/decisions`)
+}
+
+export function getDecision(decisionId: number): Promise<Decision> {
+  return request<Decision>(`/api/v1/decisions/${decisionId}`)
+}
+
+export function dismissDecision(decisionId: number): Promise<Decision> {
+  return request<Decision>(`/api/v1/decisions/${decisionId}/dismiss`, { method: 'POST' })
+}
+
+export function snoozeDecision(decisionId: number, until: string): Promise<Decision> {
+  return request<Decision>(`/api/v1/decisions/${decisionId}/snooze`, {
+    method: 'POST',
+    body: JSON.stringify({ until }),
+  })
+}
+
+// --- Glossary (Phase 4) ---
+
+export function getGlossary(): Promise<GlossaryEntry[]> {
+  return request<GlossaryEntry[]>('/api/v1/glossary')
 }
 
 // --- Instruments ---
