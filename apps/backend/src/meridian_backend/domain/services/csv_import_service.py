@@ -119,11 +119,15 @@ def _validate_upload(filename: str, data: bytes) -> None:
 def _decode_csv(data: bytes) -> str:
     # Parse from a fresh temp file (its own randomly-named path, not derived from the
     # client's filename) rather than trusting in-memory bytes are already "safe" —
-    # matches CLAUDE.md §6's "parse in a safe temp location".
+    # matches CLAUDE.md §6's "parse in a safe temp location". Read back via the same
+    # open handle (seek+read) rather than reopening by path: on Windows, a second
+    # `open()` of a still-open `NamedTemporaryFile` raises `PermissionError` (exclusive
+    # lock), whereas POSIX allows it — seeking on the existing handle works on both.
     with tempfile.NamedTemporaryFile(suffix=".csv") as tmp:
         tmp.write(data)
         tmp.flush()
-        return Path(tmp.name).read_bytes().decode("utf-8-sig", errors="replace")
+        tmp.seek(0)
+        return tmp.read().decode("utf-8-sig", errors="replace")
 
 
 def _suggest_mapping(headers: list[str]) -> dict[str, str]:
