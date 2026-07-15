@@ -40,7 +40,7 @@ def _add_equity_position(client: TestClient, account_id: int, qty: float = 5) ->
             "asset_class": "equity",
             "ticker": AAPL,
             "current_value": qty * quote["price"],
-            "avg_price": 100,
+            "total_cost": 100,
             "currency": "USD",
         },
     )
@@ -84,7 +84,7 @@ def test_analyze_reports_unsupported_asset_class(client: TestClient) -> None:
             "ticker": "COLLECT1",
             "current_value": 500,
             "quantity": 1,
-            "avg_price": 500,
+            "total_cost": 500,
             "currency": "USD",
         },
     )

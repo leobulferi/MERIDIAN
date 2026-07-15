@@ -41,10 +41,13 @@ class PositionCreate(BaseModel):
     derives the share quantity from the latest verified price, supporting fractional
     shares end-to-end. `quantity` is a manual-entry fallback, required only when no live
     price is available for the instrument (see `position_service._resolve_quantity_and_cost`)
-    — never silently guessed. `avg_price` is optional: if given, it's used as the true
-    historical cost basis; if omitted, `current_value` doubles as the cost basis, so P&L
-    tracks from the entry date onward. Internally merged (weighted average) with any
-    existing position for the same (account, instrument) — see
+    — never silently guessed. `total_cost` is optional and is the *total* amount originally
+    paid for the whole position (in `currency`), NOT a per-share price — Phase 4.2 replaced
+    the old per-share `avg_price` field after it was found to silently corrupt P&L when users
+    (naturally) typed a total-sounding number into what they assumed was a total field. If
+    given, cost basis is `total_cost / quantity`; if omitted, `current_value` doubles as the
+    cost basis, so P&L tracks from the entry date onward. Internally merged (weighted
+    average) with any existing position for the same (account, instrument) — see
     `position_service.manual_upsert_position`.
     """
 
@@ -58,7 +61,7 @@ class PositionCreate(BaseModel):
     isin: str | None = None
 
     current_value: float
-    avg_price: float | None = None
+    total_cost: float | None = None
     quantity: float | None = None
     currency: str = "EUR"
     purchase_date: date | None = None
@@ -78,22 +81,49 @@ class PositionCreate(BaseModel):
             raise ValueError("Quantity must be positive.")
         return value
 
-    @field_validator("avg_price")
+    @field_validator("total_cost")
     @classmethod
-    def _validate_avg_price(cls, value: float | None) -> float | None:
+    def _validate_total_cost(cls, value: float | None) -> float | None:
         if value is not None and value < 0:
             raise ValueError("Value cannot be negative.")
         return value
 
 
 class PositionUpdate(BaseModel):
+    """Edits a position in place (no merge) — same value-based or manual-quantity rules as
+    `PositionCreate` apply when `current_value` is supplied, see
+    `position_service.update_position`. All fields are optional; only supplied fields
+    change. `account_id`/`instrument_id` reassign the position and are rejected if that
+    target (account, instrument) pair already belongs to a *different* position (an edit is
+    a 1:1 correction, not a merge — use the create endpoint to merge, or delete first).
+    """
+
+    account_id: int | None = None
+    instrument_id: int | None = None
+    current_value: float | None = None
+    total_cost: float | None = None
     quantity: float | None = None
-    avg_cost: float | None = None
+    currency: str | None = None
+    purchase_date: date | None = None
     notes: str | None = None
 
-    @field_validator("quantity", "avg_cost")
+    @field_validator("current_value")
     @classmethod
-    def _validate_non_negative(cls, value: float | None) -> float | None:
+    def _validate_current_value(cls, value: float | None) -> float | None:
+        if value is not None and value <= 0:
+            raise ValueError("Current value must be positive.")
+        return value
+
+    @field_validator("quantity")
+    @classmethod
+    def _validate_quantity(cls, value: float | None) -> float | None:
+        if value is not None and value <= 0:
+            raise ValueError("Quantity must be positive.")
+        return value
+
+    @field_validator("total_cost")
+    @classmethod
+    def _validate_total_cost(cls, value: float | None) -> float | None:
         if value is not None and value < 0:
             raise ValueError("Value cannot be negative.")
         return value

@@ -380,7 +380,11 @@ export interface PositionCreate {
   // Quantity is derived from this ÷ the latest verified price; `quantity` below is only a
   // manual fallback, required when no live price is available for the instrument.
   current_value: number
-  avg_price?: number | null
+  // Total amount originally paid for the WHOLE position, in `currency` — NOT a per-share
+  // price (Phase 4.2: replaces the old per-share `avg_price`, which silently corrupted P&L
+  // when users entered a total-sounding number). If omitted, current_value doubles as the
+  // cost basis, so P&L tracks from the entry date onward.
+  total_cost?: number | null
   quantity?: number | null
   currency?: string
   purchase_date?: string
@@ -388,9 +392,16 @@ export interface PositionCreate {
 }
 
 export interface PositionUpdate {
+  // Same value-based / manual-quantity rules as PositionCreate apply; all fields optional,
+  // only supplied fields change. account_id/instrument_id reassign the position.
+  account_id?: number
+  instrument_id?: number
+  current_value?: number
+  total_cost?: number | null
   quantity?: number
-  avg_cost?: number
-  notes?: string
+  currency?: string
+  purchase_date?: string | null
+  notes?: string | null
 }
 
 // --- Transactions ---

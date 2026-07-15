@@ -1,7 +1,9 @@
 import type {
+  Account,
   AssetClass,
   InstrumentSearchResult,
   Language,
+  Position,
   TransactionType,
 } from '@meridian/shared/types'
 import { useState } from 'react'
@@ -28,10 +30,12 @@ import {
   useCreatePositionMutation,
   useCreateTransactionMutation,
   useDeletePortfolioMutation,
+  useDeletePositionMutation,
   usePortfolioQuery,
   usePositionsQuery,
   useSearchInstruments,
   useTransactionsQuery,
+  useUpdatePositionMutation,
 } from '../../lib/queries'
 import { CsvImportPanel } from './CsvImportPanel'
 import { DecisionsSection } from './DecisionsSection'
@@ -170,6 +174,8 @@ export function PortfolioDetailPage() {
   const transactionsQuery = useTransactionsQuery({ portfolioId })
   const createAccountMutation = useCreateAccountMutation(portfolioId)
   const createPositionMutation = useCreatePositionMutation()
+  const updatePositionMutation = useUpdatePositionMutation()
+  const deletePositionMutation = useDeletePositionMutation()
   const createTransactionMutation = useCreateTransactionMutation()
   const deletePortfolioMutation = useDeletePortfolioMutation()
 
@@ -180,10 +186,18 @@ export function PortfolioDetailPage() {
 
   const [posSelected, setPosSelected] = useState<InstrumentSearchResult | null>(null)
   const [posCurrentValue, setPosCurrentValue] = useState('')
-  const [posAvgPrice, setPosAvgPrice] = useState('')
+  const [posTotalCost, setPosTotalCost] = useState('')
   const [posManualQuantity, setPosManualQuantity] = useState('')
   const [posNeedsManualQuantity, setPosNeedsManualQuantity] = useState(false)
   const [posError, setPosError] = useState<string | null>(null)
+
+  const [editingPosition, setEditingPosition] = useState<Position | null>(null)
+  const [editAccountId, setEditAccountId] = useState<number | null>(null)
+  const [editCurrentValue, setEditCurrentValue] = useState('')
+  const [editTotalCost, setEditTotalCost] = useState('')
+  const [editManualQuantity, setEditManualQuantity] = useState('')
+  const [editNeedsManualQuantity, setEditNeedsManualQuantity] = useState(false)
+  const [editError, setEditError] = useState<string | null>(null)
 
   const [txType, setTxType] = useState<TransactionType>('deposit')
   const [txInstrumentId, setTxInstrumentId] = useState<number | null>(null)
@@ -224,7 +238,7 @@ export function PortfolioDetailPage() {
     if (!activeAccountId || !posSelected) return
     const currentValue = Number(posCurrentValue)
     if (!currentValue || currentValue <= 0) return
-    const avgPrice = posAvgPrice.trim() ? Number(posAvgPrice) : undefined
+    const totalCost = posTotalCost.trim() ? Number(posTotalCost) : undefined
     const quantity =
       posNeedsManualQuantity && posManualQuantity.trim() ? Number(posManualQuantity) : undefined
 
@@ -236,7 +250,7 @@ export function PortfolioDetailPage() {
         exchange: posSelected.exchange ?? undefined,
         ticker: posSelected.symbol,
         current_value: currentValue,
-        avg_price: avgPrice,
+        total_cost: totalCost,
         quantity,
         currency: activeAccount?.currency ?? 'EUR',
       },
@@ -244,7 +258,7 @@ export function PortfolioDetailPage() {
         onSuccess: () => {
           setPosSelected(null)
           setPosCurrentValue('')
-          setPosAvgPrice('')
+          setPosTotalCost('')
           setPosManualQuantity('')
           setPosNeedsManualQuantity(false)
         },
@@ -261,6 +275,66 @@ export function PortfolioDetailPage() {
         },
       },
     )
+  }
+
+  function startEditPosition(position: Position) {
+    const impliedTotalCost = position.quantity * position.avg_cost
+    setEditingPosition(position)
+    setEditAccountId(position.account_id)
+    setEditCurrentValue(String(position.valuation.market_value ?? impliedTotalCost))
+    setEditTotalCost(String(impliedTotalCost))
+    setEditManualQuantity(String(position.quantity))
+    setEditNeedsManualQuantity(false)
+    setEditError(null)
+  }
+
+  function cancelEditPosition() {
+    setEditingPosition(null)
+    setEditError(null)
+  }
+
+  function handleUpdatePosition() {
+    if (!editingPosition) return
+    setEditError(null)
+    const currentValue = Number(editCurrentValue)
+    if (!currentValue || currentValue <= 0) return
+    const totalCost = editTotalCost.trim() ? Number(editTotalCost) : undefined
+    const quantity =
+      editNeedsManualQuantity && editManualQuantity.trim() ? Number(editManualQuantity) : undefined
+
+    updatePositionMutation.mutate(
+      {
+        positionId: editingPosition.id,
+        payload: {
+          account_id: editAccountId ?? undefined,
+          current_value: currentValue,
+          total_cost: totalCost,
+          quantity,
+          currency: editingPosition.currency,
+        },
+      },
+      {
+        onSuccess: () => {
+          setEditingPosition(null)
+        },
+        onError: (error) => {
+          if (
+            error instanceof ApiError &&
+            error.code === 'no_live_price_manual_quantity_required'
+          ) {
+            setEditNeedsManualQuantity(true)
+            setEditError(t('portfolio.noLivePriceManualQuantity'))
+          } else {
+            setEditError(t('portfolio.saveError'))
+          }
+        },
+      },
+    )
+  }
+
+  function handleDeletePosition(position: Position) {
+    if (!window.confirm(t('portfolio.deletePositionConfirm'))) return
+    deletePositionMutation.mutate(position.id)
   }
 
   function handleCreateTransaction() {
@@ -422,7 +496,8 @@ export function PortfolioDetailPage() {
                   <th className="py-1 pr-3">{t('portfolio.avgCost')}</th>
                   <th className="py-1 pr-3">{t('provenance.marketValue')}</th>
                   <th className="py-1 pr-3">{t('provenance.unrealizedPnl')}</th>
-                  <th className="py-1">{t('provenance.freshness')}</th>
+                  <th className="py-1 pr-3">{t('provenance.freshness')}</th>
+                  <th className="py-1">{t('portfolio.positionActions')}</th>
                 </tr>
               </thead>
               <tbody>
@@ -468,12 +543,35 @@ export function PortfolioDetailPage() {
                           })
                         : '—'}
                     </td>
-                    <td className="py-1.5">
+                    <td className="py-1.5 pr-3">
                       {position.valuation.provenance ? (
                         <ProvenanceBadge freshness={position.valuation.provenance.freshness} />
                       ) : (
                         '—'
                       )}
+                    </td>
+                    <td className="py-1.5">
+                      <div className="flex gap-1">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="px-2"
+                          onClick={() => startEditPosition(position)}
+                          aria-label={t('portfolio.editPosition')}
+                        >
+                          {t('common.edit')}
+                        </Button>
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          className="px-2 text-danger hover:text-danger"
+                          onClick={() => handleDeletePosition(position)}
+                          disabled={deletePositionMutation.isPending}
+                          aria-label={t('portfolio.deletePosition')}
+                        >
+                          {t('common.delete')}
+                        </Button>
+                      </div>
                     </td>
                   </tr>
                 ))}
@@ -507,14 +605,14 @@ export function PortfolioDetailPage() {
               />
               <Input
                 type="number"
-                label={t('portfolio.avgCostOptional')}
+                label={t('portfolio.totalPurchaseCostOptional')}
                 hint={
-                  posAvgPrice.trim()
-                    ? t('portfolio.avgCostHintFilled')
-                    : t('portfolio.avgCostHintEmpty')
+                  posTotalCost.trim()
+                    ? t('portfolio.totalPurchaseCostHintFilled')
+                    : t('portfolio.totalPurchaseCostHintEmpty')
                 }
-                value={posAvgPrice}
-                onChange={(e) => setPosAvgPrice(e.target.value)}
+                value={posTotalCost}
+                onChange={(e) => setPosTotalCost(e.target.value)}
               />
               {posNeedsManualQuantity && (
                 <Input
@@ -539,6 +637,71 @@ export function PortfolioDetailPage() {
             >
               {t('common.add')}
             </Button>
+          </div>
+        )}
+
+        {editingPosition && (
+          <div className="mt-4 border-t border-border pt-4">
+            <h3 className="mb-2 text-sm font-semibold text-text">
+              {t('portfolio.editPosition')}: {editingPosition.instrument.name}
+            </h3>
+            <p className="mb-3 text-xs text-text-muted">{t('portfolio.editPositionHint')}</p>
+            <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
+              <Select
+                label={t('portfolio.account')}
+                value={editAccountId ?? ''}
+                onChange={(e) => setEditAccountId(Number(e.target.value))}
+              >
+                {accounts.map((account: Account) => (
+                  <option key={account.id} value={account.id}>
+                    {account.name}
+                  </option>
+                ))}
+              </Select>
+              <Input
+                type="number"
+                label={t('portfolio.currentValue')}
+                hint={t('portfolio.currentValueHint')}
+                value={editCurrentValue}
+                onChange={(e) => setEditCurrentValue(e.target.value)}
+              />
+              <Input
+                type="number"
+                label={t('portfolio.totalPurchaseCostOptional')}
+                hint={
+                  editTotalCost.trim()
+                    ? t('portfolio.totalPurchaseCostHintFilled')
+                    : t('portfolio.totalPurchaseCostHintEmpty')
+                }
+                value={editTotalCost}
+                onChange={(e) => setEditTotalCost(e.target.value)}
+              />
+              {editNeedsManualQuantity && (
+                <Input
+                  type="number"
+                  label={t('portfolio.manualQuantity')}
+                  hint={t('portfolio.manualQuantityHint')}
+                  value={editManualQuantity}
+                  onChange={(e) => setEditManualQuantity(e.target.value)}
+                />
+              )}
+            </div>
+            {editError && <p className="mt-2 text-sm text-danger">{editError}</p>}
+            <div className="mt-3 flex gap-2">
+              <Button
+                onClick={handleUpdatePosition}
+                disabled={
+                  updatePositionMutation.isPending ||
+                  !editCurrentValue ||
+                  (editNeedsManualQuantity && !editManualQuantity)
+                }
+              >
+                {t('common.save')}
+              </Button>
+              <Button variant="secondary" onClick={cancelEditPosition}>
+                {t('common.cancel')}
+              </Button>
+            </div>
           </div>
         )}
       </Card>

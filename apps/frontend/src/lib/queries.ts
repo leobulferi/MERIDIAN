@@ -6,6 +6,7 @@ import type {
   InstrumentCreate,
   PortfolioCreate,
   PositionCreate,
+  PositionUpdate,
   ProviderConfigurationUpdate,
   TransactionCreate,
   UserSettingsUpdate,
@@ -213,6 +214,29 @@ export function useCreatePositionMutation() {
   const queryClient = useQueryClient()
   return useMutation({
     mutationFn: (payload: PositionCreate) => api.createPosition(payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['positions'] })
+      void queryClient.invalidateQueries({ queryKey: ['portfolios'] })
+    },
+  })
+}
+
+export function useUpdatePositionMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: ({ positionId, payload }: { positionId: number; payload: PositionUpdate }) =>
+      api.updatePosition(positionId, payload),
+    onSuccess: () => {
+      void queryClient.invalidateQueries({ queryKey: ['positions'] })
+      void queryClient.invalidateQueries({ queryKey: ['portfolios'] })
+    },
+  })
+}
+
+export function useDeletePositionMutation() {
+  const queryClient = useQueryClient()
+  return useMutation({
+    mutationFn: (positionId: number) => api.deletePosition(positionId),
     onSuccess: () => {
       void queryClient.invalidateQueries({ queryKey: ['positions'] })
       void queryClient.invalidateQueries({ queryKey: ['portfolios'] })

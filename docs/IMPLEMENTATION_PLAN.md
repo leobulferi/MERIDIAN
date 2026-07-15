@@ -1267,3 +1267,154 @@ verified programmatically). `bash scripts/test.sh` passes on this Windows machin
 production build succeeds; migrations verified against the actual pre-existing
 database with zero data loss; `git status` is clean.
 
+## Phase 4.2 — Bugfix: cost-basis field semantics + position edit/delete
+
+### Bug and root cause
+
+Reported symptom: entering an optional cost-basis figure on a position produced a
+wildly wrong P&L. Root cause was a field-semantics mismatch, not an arithmetic bug:
+`PositionCreate.avg_price` (Phase 4.1) was defined and used as a **per-share** price
+(`position_service._resolve_quantity_and_cost` used it as-is as `cost_per_unit`), but
+the label ("Average purchase price (optional)") and the natural mental model of a
+beginner investor ("what did I pay for this position?") both invite entering a
+**total** amount instead. When a user did that — e.g. "I paid 180 total for shares
+currently worth 200" — the app silently treated 180 as the *per-share* price, producing
+a cost basis of `180 × quantity` instead of `180`, and a badly wrong unrealized P&L.
+
+### Fix
+
+- `PositionCreate.avg_price` → `PositionCreate.total_cost`: now explicitly the **total**
+  amount originally paid for the whole position, in the position's currency. Cost basis
+  per unit is derived as `total_cost / quantity` wherever it's used
+  (`position_service._resolve_quantity_and_cost`, both the value-based/live-price path
+  and the manual-quantity fallback path). Left blank, behavior is unchanged from 4.1:
+  `current_value` doubles as the cost basis so P&L tracks from the entry date.
+- **No DB migration.** `Position.avg_cost` (the stored column) was always, and remains,
+  a per-unit cost — it never had "total" semantics at the storage layer. Only the
+  *API input field* (`avg_price` → `total_cost`) and the *math that derives
+  `avg_cost` from it* changed. This was the smaller, safer fix versus e.g. storing a
+  raw total-cost column and re-deriving per-unit on every read; documented here per the
+  phase prompt's requirement to record which option was chosen and why. Verified via
+  `alembic current` / `alembic heads` both reporting `684880a8d129` (no new revision
+  needed) and a direct read of the real pre-existing `data/local/meridian.db`, whose
+  `position` table was untouched by this change.
+- Reproduced the exact reported scenario against the real (non-test) local database via
+  the running API, then cleaned up the scratch data afterward (`DELETE
+  /api/v1/portfolios/{id}`, verified via a direct DB read that only the pre-existing
+  Demo Portfolio and the user's own portfolio remained):
+  ```
+  POST /api/v1/positions
+  { "ticker": "AAPL", "current_value": 200, "total_cost": 180, "currency": "USD" }
+
+  -> quantity: 0.853497  (= 200 / 234.33, the live AAPL demo price)
+  -> avg_cost: 210.8970506047473   (= 180 / 0.853497, i.e. total_cost / quantity)
+  -> valuation.market_value: 199.99995201   (≈ 200, quantity × market_price)
+  -> valuation.unrealized_pnl: 19.999952009999987   (≈ +20 = 200 − 180, correct)
+  ```
+  Before the fix, the same input would have produced `avg_cost = 180` (used as-is) and
+  a cost basis of `180 × 0.853497 ≈ 153.6`, i.e. a fabricated ~€46 unrealized gain on a
+  position the user described as being up only ~€20. This exact scenario is now pinned
+  as a regression test,
+  `test_valuation.py::test_total_cost_is_a_total_amount_not_a_per_share_price`, and the
+  bug-report's own numbers (1000 total value, 950 total cost → 95/share, not 950/share)
+  are pinned in
+  `test_positions.py::test_manual_position_total_cost_is_not_treated_as_per_share_price`.
+- Frontend: the optional field is now labeled "Costo totale di acquisto (facoltativo)" /
+  "Total purchase cost (optional)", with hint text on both the add and edit forms that
+  explicitly says "not a per-share price" in both languages.
+
+### Feature: edit and delete positions
+
+- `PositionUpdate` (previously an unused schema with only `quantity`/`avg_cost`/`notes`,
+  wired to routes but never called from the frontend) was rewritten to mirror
+  `PositionCreate`: an optional `current_value` (+ `total_cost` and/or a manual
+  `quantity` fallback) re-resolves quantity and cost basis through the *same*
+  `_resolve_quantity_and_cost` helper creation uses (refactored to take plain
+  parameters instead of a `PositionCreate` payload, so both call sites share one
+  source of truth) — no duplicate math path to drift out of sync. A bare `total_cost`
+  recomputes only the cost basis for the current quantity; a bare `quantity` corrects
+  only the share count. `account_id`/`instrument_id` reassign the position and are
+  rejected with a `position_conflict` `DomainError` if that (account, instrument) pair
+  already belongs to a *different* position (edit is a 1:1 correction, not a merge —
+  `manual_upsert_position`'s merge path is unchanged and untouched by edit).
+- `delete_position` (already implemented, also previously unwired from the frontend)
+  is unchanged: raises `position_not_found` if missing, else deletes and records a
+  `position_deleted` `AuditEvent`. `update_position` now also always records a
+  `position_updated` `AuditEvent` with the changed fields.
+- Frontend: positions table gained an "Azioni"/"Actions" column with per-row
+  Edit/Delete buttons. Edit opens an inline panel (same Card, below the add-position
+  form) pre-filled with the position's current value (from live valuation when
+  available, else quantity × avg_cost) and implied total cost, reusing the exact same
+  value-based/manual-quantity fields and rules as creation, plus an account-reassignment
+  dropdown. Delete uses the same `window.confirm` pattern already used for portfolio
+  deletion. Both invalidate the `positions` and `portfolios` query caches on success so
+  the dashboard/analysis/decisions views pick up the change immediately.
+- **Scope decision, documented rather than silently limited:** the edit UI exposes
+  account reassignment but not instrument reassignment, even though the backend
+  (`PositionUpdate.instrument_id`) supports it. Changing which *instrument* a position
+  represents is functionally "this was the wrong holding," which — for a beginner-user
+  compact table-row edit — is better served by delete-and-recreate (which also lets the
+  user re-search the instrument properly) than by a full instrument-search widget
+  crammed into an edit panel. This was a deliberate scope call, not an oversight.
+
+### Tests added
+
+Backend: 2 pinning the total_cost-is-a-total-not-a-per-share-price fix (one at the
+`position_service` level with a live demo price — the reported scenario, exactly — one
+at the plain manual-quantity level matching the bug report's own numbers), 8 for
+edit/delete (`current_value` re-resolution with a sibling position proven untouched,
+`total_cost`-only, `quantity`-only, account reassignment with before/after listing
+checks, reassignment-conflict rejection, `position_updated` audit event content,
+delete-removes-everywhere + `position_deleted` audit event content, delete-not-found)
+— 169 → 179 backend tests, all passing. 6 existing backend tests across
+`test_portfolios.py`/`test_decisions.py`/`test_analysis.py`/`test_valuation.py` updated
+from `avg_price` to `total_cost` (payload field rename only, no behavior change
+expected or observed there). Frontend: 3 new (edit panel pre-fill + submit payload,
+delete-confirm-then-delete, delete-declined-does-nothing) plus 2 existing
+add-position-form tests updated for the renamed field/label — 69 → 72 frontend tests,
+all passing.
+
+### Verification actually run this session
+
+```
+$ bash scripts/test.sh
+Backend: ruff/mypy/pytest -> 179 passed (169 before this phase)
+Frontend: eslint/prettier/tsc/vitest -> 16 test files, 72 passed (69 before this phase)
+-> All checks passed.
+
+$ cd apps/frontend && npm run build -> succeeds (508.32 kB main chunk; same
+  pre-existing advisory warning as Phase 4.1, unrelated to this phase, not addressed)
+
+$ alembic current / alembic heads -> both 684880a8d129 (head) — no migration needed,
+  confirmed by direct inspection that this change never touched a DB column.
+
+IT/EN key parity verified programmatically: 640/640 keys match, zero on either side
+only (was 632/632 before this phase's 8 new keys were added to both files).
+```
+
+Manual reproduction of the exact reported bug scenario against the real running app and
+real (non-demo, non-test) local database is recorded above under "Fix," including the
+before/after numbers and cleanup of the scratch portfolio afterward.
+
+### Deviations / limitations
+
+- Edit UI does not expose instrument reassignment (account reassignment only) — see
+  "Scope decision" above. The API supports it; nothing prevents adding an instrument
+  picker to the edit panel in a later phase if a real need shows up.
+- The pre-existing 500 kB main-chunk build-size advisory (noted in the Phase 4.1 report)
+  is unchanged by this phase and remains unaddressed — still out of scope.
+
+### Acceptance criteria status
+
+Reported scenario reproduced against the real app and confirmed fixed (200 current
+value / 180 total cost → +20 P&L, not a fabricated gain — see numbers above). A
+position can be deleted via the UI (confirmed by test + audit event) and disappears
+from the positions list, and — because `useDeletePositionMutation` invalidates the
+same `positions`/`portfolios` query keys the dashboard, analysis, and decisions views
+read from — from those views too. A position can be edited without duplication
+(same `id` before/after, sibling positions proven untouched in
+`test_update_position_current_value_recomputes_quantity_and_cost`). `bash
+scripts/test.sh` passes on this Windows machine; production build succeeds; no
+migration was needed (documented why) so there is nothing to apply to the existing DB
+and therefore zero risk of data loss; `git status` is clean.
+

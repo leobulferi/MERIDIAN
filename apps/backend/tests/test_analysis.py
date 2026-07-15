@@ -39,7 +39,7 @@ def _add_position(client: TestClient, account_id: int, name: str, ticker: str, q
             "asset_class": "equity",
             "ticker": ticker,
             "current_value": qty * quote["price"],
-            "avg_price": 100,
+            "total_cost": 100,
             "currency": "USD",
         },
     )
@@ -94,7 +94,7 @@ def test_analysis_position_without_ticker_reports_reason(client: TestClient) -> 
             "asset_class": "fund",
             "current_value": 500,
             "quantity": 1,
-            "avg_price": 500,
+            "total_cost": 500,
             "currency": "USD",
         },
     )
@@ -139,9 +139,7 @@ def test_analysis_performance_since_inception_computes_with_deposit_and_position
 def test_analysis_goal_distance_projection(client: TestClient) -> None:
     portfolio_id, account_id = _setup_account(client)
     _add_position(client, account_id, "Apple Inc.", AAPL, 10)
-    client.put(
-        "/api/v1/setup/profile", json={"monthly_contribution": 200, "base_currency": "USD"}
-    )
+    client.put("/api/v1/setup/profile", json={"monthly_contribution": 200, "base_currency": "USD"})
     future_date = (date.today() + timedelta(days=365 * 5)).isoformat()
     client.post(
         "/api/v1/goals",

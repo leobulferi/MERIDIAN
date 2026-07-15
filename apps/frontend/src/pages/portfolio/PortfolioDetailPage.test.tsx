@@ -202,7 +202,7 @@ describe('PortfolioDetailPage add-position form (value-based entry, Phase 4.1)',
     await i18n.changeLanguage('it')
   })
 
-  it('selects an instrument via autocomplete and submits current_value with no quantity/avg_price when both are left blank', async () => {
+  it('selects an instrument via autocomplete and submits current_value with no quantity/total_cost when both are left blank', async () => {
     mockEmptyPortfolioShell()
     vi.spyOn(api, 'searchMarketInstruments').mockResolvedValue([RACE_SEARCH_RESULT])
     const createSpy = vi.spyOn(api, 'createPosition').mockResolvedValue({
@@ -257,7 +257,7 @@ describe('PortfolioDetailPage add-position form (value-based entry, Phase 4.1)',
           ticker: 'RACE.MI',
           exchange: 'Borsa Italiana',
           current_value: 500,
-          avg_price: undefined,
+          total_cost: undefined,
           quantity: undefined,
           currency: 'EUR',
         }),
@@ -265,7 +265,7 @@ describe('PortfolioDetailPage add-position form (value-based entry, Phase 4.1)',
     )
   })
 
-  it('includes avg_price when the optional field is filled in', async () => {
+  it('includes total_cost when the optional field is filled in', async () => {
     mockEmptyPortfolioShell()
     vi.spyOn(api, 'searchMarketInstruments').mockResolvedValue([RACE_SEARCH_RESULT])
     const createSpy = vi.spyOn(api, 'createPosition').mockResolvedValue({
@@ -308,13 +308,13 @@ describe('PortfolioDetailPage add-position form (value-based entry, Phase 4.1)',
     })
     fireEvent.click(await screen.findByText('RACE.MI'))
     fireEvent.change(screen.getByLabelText('Valore attuale'), { target: { value: '500' } })
-    fireEvent.change(screen.getByLabelText('Prezzo medio di acquisto (facoltativo)'), {
+    fireEvent.change(screen.getByLabelText('Costo totale di acquisto (facoltativo)'), {
       target: { value: '380' },
     })
     fireEvent.click(screen.getAllByRole('button', { name: 'Aggiungi' })[1]!)
 
     await waitFor(() =>
-      expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ avg_price: 380 })),
+      expect(createSpy).toHaveBeenCalledWith(expect.objectContaining({ total_cost: 380 })),
     )
   })
 
@@ -388,5 +388,95 @@ describe('PortfolioDetailPage add-position form (value-based entry, Phase 4.1)',
 
     await waitFor(() => expect(createSpy).toHaveBeenCalledTimes(2))
     expect(createSpy).toHaveBeenLastCalledWith(expect.objectContaining({ quantity: 2 }))
+  })
+})
+
+describe('PortfolioDetailPage edit/delete position (Phase 4.2)', () => {
+  afterEach(async () => {
+    vi.restoreAllMocks()
+    await i18n.changeLanguage('it')
+  })
+
+  function mockShellWithPricedPosition() {
+    vi.spyOn(api, 'getPortfolio').mockResolvedValue(PORTFOLIO)
+    vi.spyOn(api, 'listAccounts').mockResolvedValue([ACCOUNT])
+    vi.spyOn(api, 'listPositions').mockResolvedValue({
+      items: [PRICED_POSITION],
+      total: 1,
+      page: 1,
+      page_size: 100,
+    } satisfies Page<Position>)
+    vi.spyOn(api, 'listTransactions').mockResolvedValue({
+      items: [],
+      total: 0,
+      page: 1,
+      page_size: 20,
+    } satisfies Page<Transaction>)
+    vi.spyOn(api, 'listDecisions').mockReturnValue(new Promise(() => {}))
+    vi.spyOn(api, 'getPortfolioAnalysis').mockReturnValue(new Promise(() => {}))
+  }
+
+  it('opens the edit panel pre-filled from the position and submits an update', async () => {
+    mockShellWithPricedPosition()
+    const updateSpy = vi.spyOn(api, 'updatePosition').mockResolvedValue(PRICED_POSITION)
+
+    renderAtPortfolio(1)
+    await waitFor(() => expect(screen.getByText('Apple Inc.')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Modifica posizione' }))
+
+    expect(screen.getByText('Modifica posizione: Apple Inc.')).toBeInTheDocument()
+    // Pre-filled: current value from market_value (1200), total cost implied from
+    // quantity * avg_cost (10 * 100 = 1000).
+    const currentValueInputs = screen.getAllByLabelText('Valore attuale')
+    expect((currentValueInputs[currentValueInputs.length - 1] as HTMLInputElement).value).toBe(
+      '1200',
+    )
+    const totalCostInputs = screen.getAllByLabelText('Costo totale di acquisto (facoltativo)')
+    expect((totalCostInputs[totalCostInputs.length - 1] as HTMLInputElement).value).toBe('1000')
+
+    fireEvent.change(currentValueInputs[currentValueInputs.length - 1]!, {
+      target: { value: '1300' },
+    })
+    fireEvent.click(screen.getByRole('button', { name: 'Salva' }))
+
+    await waitFor(() =>
+      expect(updateSpy).toHaveBeenCalledWith(
+        1,
+        expect.objectContaining({
+          account_id: 1,
+          current_value: 1300,
+          total_cost: 1000,
+          currency: 'USD',
+        }),
+      ),
+    )
+  })
+
+  it('asks for confirmation and deletes the position', async () => {
+    mockShellWithPricedPosition()
+    const deleteSpy = vi.spyOn(api, 'deletePosition').mockResolvedValue(undefined)
+    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
+
+    renderAtPortfolio(1)
+    await waitFor(() => expect(screen.getByText('Apple Inc.')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina posizione' }))
+
+    expect(confirmSpy).toHaveBeenCalled()
+    await waitFor(() => expect(deleteSpy).toHaveBeenCalledWith(1))
+  })
+
+  it('does not delete when the confirmation is declined', async () => {
+    mockShellWithPricedPosition()
+    const deleteSpy = vi.spyOn(api, 'deletePosition').mockResolvedValue(undefined)
+    vi.spyOn(window, 'confirm').mockReturnValue(false)
+
+    renderAtPortfolio(1)
+    await waitFor(() => expect(screen.getByText('Apple Inc.')).toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Elimina posizione' }))
+
+    expect(deleteSpy).not.toHaveBeenCalled()
   })
 })

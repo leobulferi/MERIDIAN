@@ -62,7 +62,7 @@ def test_account_crud_and_cascade_delete(client: TestClient) -> None:
             "asset_class": "equity",
             "current_value": 10,
             "quantity": 1,
-            "avg_price": 10,
+            "total_cost": 10,
             "currency": "EUR",
         },
     )

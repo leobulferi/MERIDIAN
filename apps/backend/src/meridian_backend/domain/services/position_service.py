@@ -29,34 +29,41 @@ QUANTITY_PRECISION = 6
 
 
 def _resolve_quantity_and_cost(
-    session: Session, instrument: Instrument, payload: PositionCreate
+    session: Session,
+    instrument: Instrument,
+    currency: str,
+    current_value: float,
+    total_cost: float | None,
+    quantity: float | None,
 ) -> tuple[float, float]:
     """Returns (quantity, cost_basis_per_unit).
 
     Value-based by default: if a live price is available, quantity is *always* derived
-    from `current_value / latest_price` (an explicit `payload.quantity` is ignored in this
-    path — the whole point of value-based entry is not needing it). If no live price is
-    available, `payload.quantity` becomes required (raises `DomainError` prompting manual
-    entry instead of guessing). Cost basis is `payload.avg_price` when given, else falls
-    back to the entry-time unit price (computed or implied), so P&L starts flat and tracks
-    from today onward — CLAUDE.md §1 "never fabricate": we never invent a historical cost.
+    from `current_value / latest_price` (an explicit `quantity` is ignored in this path —
+    the whole point of value-based entry is not needing it). If no live price is available,
+    `quantity` becomes required (raises `DomainError` prompting manual entry instead of
+    guessing). `total_cost`, when given, is the *total* amount paid for the whole position
+    (not a per-share price — Phase 4.2 bugfix, see `PositionCreate` docstring), so cost
+    basis per unit is `total_cost / quantity`; when omitted, cost basis falls back to the
+    entry-time unit price (computed or implied), so P&L starts flat and tracks from today
+    onward — CLAUDE.md §1 "never fabricate": we never invent a historical cost.
     """
     ticker = get_ticker_symbol(session, instrument.id) if instrument.id is not None else None
     latest_price: float | None = None
     if ticker is not None:
         try:
-            quote = market_data_service.get_quote(session, ticker, payload.currency)
+            quote = market_data_service.get_quote(session, ticker, currency)
         except DomainError:
             latest_price = None
         else:
             latest_price = quote.price
 
     if latest_price is not None:
-        quantity = round(payload.current_value / latest_price, QUANTITY_PRECISION)
-        cost_per_unit = payload.avg_price if payload.avg_price is not None else latest_price
-        return quantity, cost_per_unit
+        resolved_quantity = round(current_value / latest_price, QUANTITY_PRECISION)
+        cost_per_unit = total_cost / resolved_quantity if total_cost is not None else latest_price
+        return resolved_quantity, cost_per_unit
 
-    if payload.quantity is None:
+    if quantity is None:
         raise DomainError(
             "no_live_price_manual_quantity_required",
             "No live price is available for this instrument right now (provider "
@@ -64,12 +71,8 @@ def _resolve_quantity_and_cost(
             "from the current value automatically. Enter the quantity manually to "
             "continue.",
         )
-    cost_per_unit = (
-        payload.avg_price
-        if payload.avg_price is not None
-        else payload.current_value / payload.quantity
-    )
-    return payload.quantity, cost_per_unit
+    cost_per_unit = total_cost / quantity if total_cost is not None else current_value / quantity
+    return quantity, cost_per_unit
 
 
 def to_position_read(session: Session, position: Position) -> PositionRead:
@@ -123,7 +126,14 @@ def manual_upsert_position(session: Session, payload: PositionCreate) -> Positio
         )
     ).first()
 
-    quantity, entry_cost_per_unit = _resolve_quantity_and_cost(session, instrument, payload)
+    quantity, entry_cost_per_unit = _resolve_quantity_and_cost(
+        session,
+        instrument,
+        payload.currency,
+        payload.current_value,
+        payload.total_cost,
+        payload.quantity,
+    )
 
     if existing is None:
         position = Position(
@@ -187,10 +197,70 @@ def get_position(session: Session, position_id: int) -> Position:
 
 
 def update_position(session: Session, position_id: int, payload: PositionUpdate) -> Position:
+    """Edits a position in place. `current_value` (optionally paired with `total_cost` or a
+    manual `quantity` fallback) re-resolves quantity/cost basis exactly like
+    `manual_upsert_position`'s creation path; a bare `total_cost` re-derives the cost basis
+    for the position's current quantity; a bare `quantity` corrects the share count without
+    touching the cost basis. Omitting all three leaves quantity/cost basis untouched.
+    """
     position = get_position(session, position_id)
     changes = payload.model_dump(exclude_unset=True)
-    for field, value in changes.items():
-        setattr(position, field, value)
+
+    target_account_id = (
+        payload.account_id if payload.account_id is not None else position.account_id
+    )
+    target_instrument_id = (
+        payload.instrument_id if payload.instrument_id is not None else position.instrument_id
+    )
+    if payload.account_id is not None:
+        get_account(session, payload.account_id)
+    if payload.instrument_id is not None:
+        get_instrument(session, payload.instrument_id)
+
+    if (target_account_id, target_instrument_id) != (position.account_id, position.instrument_id):
+        conflict = session.exec(
+            select(Position).where(
+                Position.account_id == target_account_id,
+                Position.instrument_id == target_instrument_id,
+                Position.id != position.id,
+            )
+        ).first()
+        if conflict is not None:
+            raise DomainError(
+                "position_conflict",
+                "A position already exists for that account and instrument. Merge by "
+                "re-entering the position instead, or delete the other one first.",
+            )
+        position.account_id = target_account_id
+        position.instrument_id = target_instrument_id
+
+    if payload.currency is not None:
+        position.currency = payload.currency
+
+    if payload.current_value is not None:
+        instrument = get_instrument(session, target_instrument_id)
+        quantity, cost_per_unit = _resolve_quantity_and_cost(
+            session,
+            instrument,
+            position.currency,
+            payload.current_value,
+            payload.total_cost,
+            payload.quantity,
+        )
+        position.quantity = quantity
+        position.avg_cost = cost_per_unit
+    elif payload.total_cost is not None:
+        if payload.quantity is not None:
+            position.quantity = payload.quantity
+        position.avg_cost = payload.total_cost / position.quantity
+    elif payload.quantity is not None:
+        position.quantity = payload.quantity
+
+    if "purchase_date" in changes:
+        position.opened_at = payload.purchase_date
+    if "notes" in changes:
+        position.notes = payload.notes
+
     position.updated_at = datetime.now(UTC)
     session.add(position)
     session.add(
