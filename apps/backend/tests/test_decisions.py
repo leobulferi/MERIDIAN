@@ -26,6 +26,12 @@ def _setup_account(client: TestClient) -> tuple[int, int]:
 
 
 def _add_equity_position(client: TestClient, account_id: int, qty: float = 5) -> None:
+    # AAPL has real demo price data, so quantity is auto-derived from current_value in
+    # the new value-based flow (Phase 4.1) — reverse-engineer current_value from the
+    # actual demo price so the resulting quantity is still exactly `qty`.
+    quote = client.get(
+        "/api/v1/market-data/quote", params={"symbol": AAPL, "currency": "USD"}
+    ).json()
     client.post(
         "/api/v1/positions",
         json={
@@ -33,7 +39,7 @@ def _add_equity_position(client: TestClient, account_id: int, qty: float = 5) ->
             "instrument_name": "Apple Inc.",
             "asset_class": "equity",
             "ticker": AAPL,
-            "quantity": qty,
+            "current_value": qty * quote["price"],
             "avg_price": 100,
             "currency": "USD",
         },
@@ -76,6 +82,7 @@ def test_analyze_reports_unsupported_asset_class(client: TestClient) -> None:
             "instrument_name": "Some Collectible",
             "asset_class": "other",
             "ticker": "COLLECT1",
+            "current_value": 500,
             "quantity": 1,
             "avg_price": 500,
             "currency": "USD",

@@ -28,6 +28,7 @@ def to_instrument_read(session: Session, instrument: Instrument) -> InstrumentRe
         asset_class=instrument.asset_class,
         capability_status=instrument.capability_status,
         currency=instrument.currency,
+        exchange=instrument.exchange,
         identifiers=[
             InstrumentIdentifierRead(id_type=i.id_type, value=i.value) for i in identifiers
         ],
@@ -52,6 +53,7 @@ def find_or_create_instrument(
     name: str,
     asset_class: AssetClass,
     currency: str = "EUR",
+    exchange: str | None = None,
     ticker: str | None = None,
     isin: str | None = None,
 ) -> Instrument:
@@ -76,6 +78,7 @@ def find_or_create_instrument(
         asset_class=asset_class,
         capability_status=ASSET_CLASS_CAPABILITY[asset_class],
         currency=currency,
+        exchange=exchange,
     )
     session.add(instrument)
     session.flush()  # assign instrument.id without committing yet (caller controls commit)

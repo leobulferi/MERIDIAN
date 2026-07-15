@@ -24,6 +24,7 @@ class QuoteSchema(BaseModel):
     previous_close: float | None
     change_pct: float | None
     provenance: ProvenanceSchema
+    exchange: str | None = None
 
 
 class OhlcvBarSchema(BaseModel):
@@ -40,6 +41,7 @@ class HistorySchema(BaseModel):
     currency: str
     bars: list[OhlcvBarSchema]
     provenance: ProvenanceSchema
+    downsampled: bool = False
 
 
 class InstrumentSearchResultSchema(BaseModel):
@@ -48,6 +50,24 @@ class InstrumentSearchResultSchema(BaseModel):
     asset_class: str
     currency: str
     provenance: ProvenanceSchema
+    exchange: str | None = None
+
+
+class GainerSchema(BaseModel):
+    symbol: str
+    name: str
+    exchange: str | None
+    currency: str
+    change_pct: float
+    latest_price: float
+    provenance: ProvenanceSchema
+
+
+class GainersResponseSchema(BaseModel):
+    items: list[GainerSchema]
+    # Honest label for what "top" means here — never implied to be the full market.
+    universe_size: int
+    trading_days: int
 
 
 class ProviderStatusSchema(BaseModel):

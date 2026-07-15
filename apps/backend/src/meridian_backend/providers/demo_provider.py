@@ -75,6 +75,7 @@ class DemoProvider:
                     asset_class=row["asset_class"],
                     currency=row["currency"],
                     provenance=self._provenance(symbol, None),
+                    exchange=row.get("exchange"),
                 )
             )
         return results
@@ -95,6 +96,7 @@ class DemoProvider:
             previous_close=previous_close,
             change_pct=change_pct,
             provenance=self._provenance(symbol, datetime.fromisoformat(latest["date"])),
+            exchange=_load_instruments().get(symbol, {}).get("exchange"),
         )
 
     def get_daily_history(self, symbol: str, currency: str, days: int) -> HistoryResult:

@@ -2,14 +2,17 @@
 
 Per `CLAUDE.md` §1/§2: every provider below was verified against its own current
 documentation and, where noted, live-tested with real network calls during the Phase 3
-session (2026-07-12). Nothing here is asserted from memory or training-data recall.
+session (2026-07-12) and the Phase 4.1 session (2026-07-15). Nothing here is asserted
+from memory or training-data recall.
 
 ## Status summary
 
 | Provider | Role | Status |
 |---|---|---|
-| Demo (Meridian-internal) | Always-on fallback | Built-in, deterministic, `data/demo/market/` |
-| Alpha Vantage | Primary real provider (equities/ETFs) | **VERIFIED** — live-tested this session |
+| Demo (Meridian-internal) | Always-on fallback | Built-in, deterministic, `data/demo/market/` (now includes 2 Italian equities, Phase 4.1) |
+| Alpha Vantage | Primary real provider (equities/ETFs, US confirmed) | **VERIFIED for US**; Borsa Italiana (`.MI`) support is **UNVERIFIED** — see Phase 4.1 section below |
+| Twelve Data | Considered for Italy coverage, rejected | Free tier explicitly excludes EU markets (see below) |
+| EODHD | Considered for Italy coverage, rejected | Community-confirmed no Borsa Italiana support on any plan (see below) |
 | Stooq | Considered, rejected | Not implemented (see below) |
 | Frankfurter (ECB-backed FX) | FX rates, future use | Verified reachable; **not implemented** this phase (out of scope, see below) |
 
@@ -139,3 +142,87 @@ change. Documented here so it isn't re-researched from scratch later.
 `NotImplemented` slots are declared on the `MarketDataProvider` protocol (see
 `apps/backend/src/meridian_backend/providers/base.py`) so later phases can implement
 them per-provider without changing the interface shape.
+
+---
+
+## Phase 4.1 — Borsa Italiana coverage investigation (2026-07-15)
+
+The v0.1.1 improvement request asked for verified coverage of both US and Italian
+(Borsa Italiana, `.MI`-suffixed) equities. This section documents what was actually
+checked, live, before making a decision — no provider below is claimed to work beyond
+what was directly observed.
+
+### Candidates evaluated for Italy coverage
+
+**Twelve Data** — `https://twelvedata.com/pricing` (fetched live this session). The free
+"Basic" plan is documented as "Real-time US equities and ETFs" + forex + crypto, "3"
+exchanges total; EU market data (which includes Borsa Italiana) is gated behind the Pro
+plan ($191/month, "70+ markets", "Real-time EU market data"). **Rejected**: no free-tier
+path to Italy.
+
+**EODHD** — `https://eodhd.com/pricing` and
+`https://eodhd.com/financial-apis/exchanges-api-list-of-tickers-and-trading-hours/`
+(fetched live). Free tier: 20 requests/day (scarcer than Alpha Vantage's 25/day), no
+credit card required. Their own exchange-list documentation shows example exchanges (US,
+LSE, Warsaw) but never mentions Italy/Borsa Italiana/`.MI`. A web search turned up
+`https://forum.eodhd.com/t/italy-stock-exchange/738` — a community forum thread where a
+user explicitly requests Borsa Italiana (citing `ISP.MI`, `ENI.MI`, `RACE.MI`) with no
+resolution reported over multiple years. **Rejected**: no credible path to Italy on any
+plan, not just the free one.
+
+**Stooq** — already rejected in the Phase 3 section above (anti-bot challenge page).
+Unchanged this phase.
+
+### Alpha Vantage: what was actually verified for Italy, and what wasn't
+
+No personal Alpha Vantage API key was available this session (none is configured in this
+repository, and creating one requires a real user's email — not something to do on the
+user's behalf without asking). The `demo` key only serves a small fixed set of demo
+responses (confirmed live: `SYMBOL_SEARCH` with `keywords=Ferrari` and `GLOBAL_QUOTE` with
+`symbol=RACE.MI` both returned the demo-key's generic
+`"The demo API key is for demo purposes only"` message, not real data) — so `.MI` symbols
+could **not** be live-tested against `GLOBAL_QUOTE`/`TIME_SERIES_DAILY_ADJUSTED`, the two
+endpoints Meridian actually calls for prices.
+
+One thing *was* live-tested successfully with the demo key: `LISTING_STATUS` (Alpha
+Vantage's bulk symbol directory), which is documented as covering "active or delisted
+**US** stocks and ETFs" specifically (confirmed via a web search of Alpha Vantage's own
+docs text) — so it was never expected to include Italy, and it didn't: the ~14,189 rows
+returned covered only NASDAQ/NYSE/BATS/AMEX/NYSE ARCA/NYSE MKT. Notably, **Ferrari
+(`RACE`) is in this directory as a NYSE listing** — Ferrari N.V. is dual-listed on NYSE
+and Borsa Italiana, so Meridian can serve Ferrari today via its NYSE ticker (`RACE`, USD)
+with full Phase 3 verification standing. **Eni does not appear** (no US listing), and
+would need a working `.MI` symbol to be priced by Alpha Vantage.
+
+Separately, Alpha Vantage's own documentation (`https://www.alphavantage.co/documentation/`,
+re-read this session) shows worked examples of exchange-suffixed symbols for the UK
+(`TSCO.LON`), Germany (`MBG.DEX`), Canada (`SHOP.TRT`/`GPV.TRV`), India (`RELIANCE.BSE`),
+and China (`600104.SHH`/`000002.SHZ`), plus the claim "100,000+ symbols we support" — but
+no Italy/Milan/Borsa Italiana example anywhere in the documentation text.
+
+**Decision (confirmed with the user):** rather than block this feature on obtaining and
+spending a real API key's quota, or downgrading Italian coverage to demo-only data,
+Meridian passes `.MI`-suffixed symbols to Alpha Vantage exactly like any other symbol
+(`apps/backend/src/meridian_backend/providers/alpha_vantage.py` does zero symbol
+normalization either way) and lets the existing fallback chain handle whatever happens:
+if Alpha Vantage accepts a `.MI` symbol, the user gets real EOD data with full
+provenance; if it rejects it (`ProviderError`), the normal cache → demo fallback applies,
+exactly like any other unsupported symbol — never a crash, never a silent wrong number.
+**This means Borsa Italiana support via Alpha Vantage is UNVERIFIED, not confirmed
+working**, and should be re-verified with a real key before being relied on. The `4.
+region` field Alpha Vantage's `SYMBOL_SEARCH` documents (confirmed present in their
+examples) is parsed into `InstrumentSearchResult.exchange` so that if/when Italian
+results do come back, the UI shows an honest exchange label rather than inferring one
+from the symbol suffix.
+
+### What Meridian actually ships this phase
+
+- **Ferrari** (`RACE`, NYSE, USD) — real, Phase-3-verified Alpha Vantage coverage.
+- **Eni** and a second Ferrari entry (`ENI.MI`, `RACE.MI`, Borsa Italiana, EUR) — added to
+  the DEMO fixture universe (`data/demo/market/instruments.json`,
+  `scripts/generate_demo_market_data.py`) so the app has *something* real-provenance-honest
+  to show for Italian search/autocomplete/positions credential-free — clearly labeled
+  DEMO, never presented as live Milan pricing.
+- Any `.MI` symbol a user's own portfolio references is still attempted against Alpha
+  Vantage in production (per the decision above) before falling back to cache/demo —
+  documented here as the current, honest state rather than hidden behind demo-only data.

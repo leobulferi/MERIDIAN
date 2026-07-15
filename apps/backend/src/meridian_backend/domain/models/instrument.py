@@ -58,6 +58,9 @@ class Instrument(SQLModel, table=True):
     asset_class: AssetClass
     capability_status: CapabilityStatus
     currency: str = Field(default="EUR")
+    # Exchange/region label (e.g. "NASDAQ", "Borsa Italiana") — nullable: only set when a
+    # provider or the user actually reported one, never inferred (Phase 4.1).
+    exchange: str | None = Field(default=None)
 
     created_at: datetime = Field(default_factory=utcnow)
 

@@ -12,11 +12,17 @@ from __future__ import annotations
 
 import threading
 from datetime import UTC, date, datetime, timedelta
+from math import ceil
 from typing import Any
 
 from sqlmodel import Session, select
 
 from meridian_backend.config import get_settings
+from meridian_backend.domain.models.instrument import (
+    IdentifierType,
+    Instrument,
+    InstrumentIdentifier,
+)
 from meridian_backend.domain.models.market_data import (
     MarketDataPoint,
     MarketDataType,
@@ -26,6 +32,8 @@ from meridian_backend.domain.models.market_data import (
 )
 from meridian_backend.domain.schemas.market_data import (
     CacheStatsSchema,
+    GainerSchema,
+    GainersResponseSchema,
     HistorySchema,
     InstrumentSearchResultSchema,
     OhlcvBarSchema,
@@ -50,6 +58,38 @@ REAL_PROVIDER_NAME = "alpha_vantage"
 DEFAULT_DAILY_QUOTA = {"alpha_vantage": 25}
 CACHE_STALE_AFTER = timedelta(hours=20)  # ~1 trading day; EOD data doesn't change intraday
 QUOTE_CACHE_QUALITY_DECAY = 0.8
+# Low Resource Mode (CLAUDE.md §3): a chart never needs more on-screen points than this to
+# read clearly on a small screen, so longer ranges (1Y/MAX) are downsampled server-side
+# rather than shipping every raw daily bar to the browser.
+MAX_CHART_POINTS = 180
+
+# --- Top weekly gainers (Phase 4.1): a small, curated, liquid US+IT universe, documented
+# here rather than hidden — kept intentionally small so scanning it stays within the free
+# daily quota. Always available even with zero portfolios (so a fresh/DEMO install shows
+# something); merged with every instrument the user has actually added (see
+# `_gainers_universe`), deduplicated by symbol.
+CURATED_GAINERS_UNIVERSE: list[dict[str, str]] = [
+    {"symbol": "AAPL", "name": "Apple Inc.", "currency": "USD", "exchange": "NASDAQ"},
+    {"symbol": "MSFT", "name": "Microsoft Corporation", "currency": "USD", "exchange": "NASDAQ"},
+    {"symbol": "GOOGL", "name": "Alphabet Inc. Class A", "currency": "USD", "exchange": "NASDAQ"},
+    {"symbol": "AMZN", "name": "Amazon.com Inc.", "currency": "USD", "exchange": "NASDAQ"},
+    {"symbol": "TSLA", "name": "Tesla Inc.", "currency": "USD", "exchange": "NASDAQ"},
+    {"symbol": "NVDA", "name": "NVIDIA Corporation", "currency": "USD", "exchange": "NASDAQ"},
+    {
+        "symbol": "ENI.MI",
+        "name": "Eni S.p.A.",
+        "currency": "EUR",
+        "exchange": "Borsa Italiana",
+    },
+    {
+        "symbol": "RACE.MI",
+        "name": "Ferrari N.V.",
+        "currency": "EUR",
+        "exchange": "Borsa Italiana",
+    },
+]
+GAINERS_TRADING_DAYS = 5
+GAINERS_TOP_N = 10
 
 _locks_lock = threading.Lock()
 _locks: dict[str, threading.Lock] = {}
@@ -214,6 +254,21 @@ def _upsert_cache_point(
     session.add(point)
 
 
+def _downsample(
+    bars: list[OhlcvBarSchema], max_points: int = MAX_CHART_POINTS
+) -> tuple[list[OhlcvBarSchema], bool]:
+    """Evenly thin `bars` down to at most `max_points`, always keeping the most recent bar
+    exact (so "latest price" never reflects a stale, skipped-over point).
+    """
+    if len(bars) <= max_points:
+        return bars, False
+    step = ceil(len(bars) / max_points)
+    sampled = bars[::step]
+    if sampled[-1] is not bars[-1]:
+        sampled = [*sampled, bars[-1]]
+    return sampled, True
+
+
 def _to_provenance_schema(p: Provenance) -> ProvenanceSchema:
     return ProvenanceSchema(
         provider=p.provider,
@@ -236,6 +291,7 @@ def _quote_to_schema(quote: Quote) -> QuoteSchema:
         previous_close=quote.previous_close,
         change_pct=quote.change_pct,
         provenance=_to_provenance_schema(quote.provenance),
+        exchange=quote.exchange,
     )
 
 
@@ -349,21 +405,23 @@ def get_history(session: Session, symbol: str, currency: str, days: int) -> Hist
                         history.provenance,
                     )
                 session.commit()
+                bars, downsampled = _downsample(
+                    [OhlcvBarSchema(**vars(bar)) for bar in history.bars]
+                )
                 return HistorySchema(
                     symbol=history.symbol,
                     currency=history.currency,
-                    bars=[OhlcvBarSchema(**vars(bar)) for bar in history.bars],
+                    bars=bars,
                     provenance=_to_provenance_schema(history.provenance),
+                    downsampled=downsampled,
                 )
 
         cached_rows = _read_cache(session, symbol, MarketDataType.DAILY_BAR)
         if cached_rows:
             window = cached_rows[-days:] if days > 0 else cached_rows
             latest = window[-1]
-            return HistorySchema(
-                symbol=symbol,
-                currency=latest.currency,
-                bars=[
+            bars, downsampled = _downsample(
+                [
                     OhlcvBarSchema(
                         trading_date=r.trading_date,
                         open=r.open or r.close,
@@ -373,7 +431,12 @@ def get_history(session: Session, symbol: str, currency: str, days: int) -> Hist
                         volume=r.volume or 0,
                     )
                     for r in window
-                ],
+                ]
+            )
+            return HistorySchema(
+                symbol=symbol,
+                currency=latest.currency,
+                bars=bars,
                 provenance=ProvenanceSchema(
                     provider=latest.provider,
                     source_type=SourceType.CACHE.value,
@@ -385,15 +448,20 @@ def get_history(session: Session, symbol: str, currency: str, days: int) -> Hist
                     quality_score=round(latest.quality_score * QUOTE_CACHE_QUALITY_DECAY, 3),
                     error=None,
                 ),
+                downsampled=downsampled,
             )
 
         if symbol in known_demo_symbols():
             demo_history = DemoProvider().get_daily_history(symbol, currency, days)
+            bars, downsampled = _downsample(
+                [OhlcvBarSchema(**vars(bar)) for bar in demo_history.bars]
+            )
             return HistorySchema(
                 symbol=demo_history.symbol,
                 currency=demo_history.currency,
-                bars=[OhlcvBarSchema(**vars(bar)) for bar in demo_history.bars],
+                bars=bars,
                 provenance=_to_provenance_schema(demo_history.provenance),
+                downsampled=downsampled,
             )
 
         raise DomainError(
@@ -420,6 +488,7 @@ def search_instruments(session: Session, query: str) -> list[InstrumentSearchRes
                     asset_class=r.asset_class,
                     currency=r.currency,
                     provenance=_to_provenance_schema(r.provenance),
+                    exchange=r.exchange,
                 )
                 for r in results
             ]
@@ -432,9 +501,81 @@ def search_instruments(session: Session, query: str) -> list[InstrumentSearchRes
             asset_class=r.asset_class,
             currency=r.currency,
             provenance=_to_provenance_schema(r.provenance),
+            exchange=r.exchange,
         )
         for r in demo_results
     ]
+
+
+def _gainers_universe(session: Session) -> list[dict[str, str]]:
+    """Curated universe + every real instrument the user has added (via its ticker
+    identifier — an instrument with no ticker can't be looked up and is skipped),
+    deduplicated by symbol. The curated entries are always present so a fresh install
+    (zero portfolios) still has something to show.
+    """
+    universe = list(CURATED_GAINERS_UNIVERSE)
+    seen = {row["symbol"] for row in universe}
+    rows = session.exec(
+        select(InstrumentIdentifier, Instrument)
+        .join(Instrument, InstrumentIdentifier.instrument_id == Instrument.id)  # type: ignore[arg-type]
+        .where(InstrumentIdentifier.id_type == IdentifierType.TICKER)
+    ).all()
+    for identifier, instrument in rows:
+        if identifier.value in seen:
+            continue
+        seen.add(identifier.value)
+        universe.append(
+            {
+                "symbol": identifier.value,
+                "name": instrument.name,
+                "currency": instrument.currency,
+                "exchange": instrument.exchange or "",
+            }
+        )
+    return universe
+
+
+def get_top_gainers(session: Session) -> GainersResponseSchema:
+    """Top `GAINERS_TOP_N` by % change over the trailing `GAINERS_TRADING_DAYS` trading
+    days, from `_gainers_universe`. Quota-aware: reuses `get_history`'s existing
+    cache/dedup/fallback chain per symbol rather than a separate code path, so this never
+    bypasses the daily-quota tracking or hits the real provider more than once per symbol
+    per cache window.
+    """
+    universe = _gainers_universe(session)
+    gainers: list[GainerSchema] = []
+    for entry in universe:
+        try:
+            history = get_history(
+                session, entry["symbol"], entry["currency"], GAINERS_TRADING_DAYS + 1
+            )
+        except DomainError:
+            continue  # not computable for this symbol right now — skip, don't guess
+        bars = history.bars
+        if len(bars) < 2:
+            continue
+        first, last = bars[0], bars[-1]
+        if first.close <= 0:
+            continue
+        change_pct = (last.close - first.close) / first.close * 100
+        gainers.append(
+            GainerSchema(
+                symbol=entry["symbol"],
+                name=entry["name"],
+                exchange=entry["exchange"] or None,
+                currency=history.currency,
+                change_pct=round(change_pct, 2),
+                latest_price=last.close,
+                provenance=history.provenance,
+            )
+        )
+
+    gainers.sort(key=lambda g: g.change_pct, reverse=True)
+    return GainersResponseSchema(
+        items=gainers[:GAINERS_TOP_N],
+        universe_size=len(universe),
+        trading_days=GAINERS_TRADING_DAYS,
+    )
 
 
 def get_provider_statuses(session: Session) -> list[ProviderStatusSchema]:

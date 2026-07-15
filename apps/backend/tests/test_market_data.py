@@ -17,6 +17,7 @@ from meridian_backend.domain.models.market_data import (
     MarketDataType,
     ProviderHealth,
 )
+from meridian_backend.domain.schemas.market_data import HistorySchema
 from meridian_backend.providers.alpha_vantage import AlphaVantageProvider
 from meridian_backend.providers.base import (
     FreshnessCategory,
@@ -307,3 +308,195 @@ def test_connection_test_route_reports_failure_without_key(client: TestClient) -
     response = client.post("/api/v1/providers/alpha_vantage/test")
     assert response.status_code == 200
     assert response.json()["ok"] is False
+
+
+# --- Phase 4.1: exchange field, downsampling, top weekly gainers ---
+
+
+def test_search_instruments_demo_includes_italian_listing_with_exchange(
+    client: TestClient,
+) -> None:
+    response = client.get("/api/v1/market-data/search", params={"q": "Eni"})
+    assert response.status_code == 200
+    body = response.json()
+    assert any(r["symbol"] == "ENI.MI" and r["exchange"] == "Borsa Italiana" for r in body)
+
+
+def test_search_instruments_demo_us_listing_has_exchange(client: TestClient) -> None:
+    response = client.get("/api/v1/market-data/search", params={"q": "Apple"})
+    assert response.status_code == 200
+    body = response.json()
+    assert any(r["symbol"] == "AAPL" and r["exchange"] == "NASDAQ" for r in body)
+
+
+def test_history_route_downsamples_long_range_via_demo(client: TestClient) -> None:
+    response = client.get(
+        "/api/v1/market-data/history",
+        params={"symbol": DEMO_SYMBOL, "currency": "USD", "days": 756},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["downsampled"] is True
+    assert len(body["bars"]) < 756
+    assert len(body["bars"]) <= 181  # MAX_CHART_POINTS + the always-kept exact last bar
+
+
+def test_history_route_does_not_downsample_short_range(client: TestClient) -> None:
+    response = client.get(
+        "/api/v1/market-data/history",
+        params={"symbol": DEMO_SYMBOL, "currency": "USD", "days": 30},
+    )
+    assert response.status_code == 200
+    body = response.json()
+    assert body["downsampled"] is False
+    assert len(body["bars"]) == 30
+
+
+def test_downsample_helper_keeps_last_bar_exact_and_caps_points() -> None:
+    from datetime import date, timedelta
+
+    from meridian_backend.domain.schemas.market_data import OhlcvBarSchema
+    from meridian_backend.domain.services.market_data_service import MAX_CHART_POINTS, _downsample
+
+    bars = [
+        OhlcvBarSchema(
+            trading_date=date(2020, 1, 1) + timedelta(days=i),
+            open=1.0,
+            high=1.0,
+            low=1.0,
+            close=float(i),
+            volume=1,
+        )
+        for i in range(500)
+    ]
+
+    sampled, downsampled = _downsample(bars)
+
+    assert downsampled is True
+    assert len(sampled) <= MAX_CHART_POINTS + 1
+    assert sampled[-1].close == bars[-1].close
+
+
+def test_downsample_helper_leaves_short_ranges_untouched() -> None:
+    from datetime import date, timedelta
+
+    from meridian_backend.domain.schemas.market_data import OhlcvBarSchema
+    from meridian_backend.domain.services.market_data_service import _downsample
+
+    bars = [
+        OhlcvBarSchema(
+            trading_date=date(2020, 1, 1) + timedelta(days=i),
+            open=1.0,
+            high=1.0,
+            low=1.0,
+            close=float(i),
+            volume=1,
+        )
+        for i in range(30)
+    ]
+
+    sampled, downsampled = _downsample(bars)
+
+    assert downsampled is False
+    assert sampled == bars
+
+
+def test_gainers_route_returns_ranked_results_on_demo_data(client: TestClient) -> None:
+    response = client.get("/api/v1/market-data/gainers")
+    assert response.status_code == 200
+    body = response.json()
+    assert 1 <= len(body["items"]) <= 10
+    assert body["universe_size"] >= 8  # curated universe size (Phase 4.1)
+    assert body["trading_days"] == 5
+    changes = [item["change_pct"] for item in body["items"]]
+    assert changes == sorted(changes, reverse=True)
+    for item in body["items"]:
+        assert item["provenance"]["freshness"] == "demo"
+
+
+def test_gainers_known_value_ranking(client: TestClient, monkeypatch: pytest.MonkeyPatch) -> None:
+    """Known-value fixture: three synthetic symbols with an exact +10%/-10%/flat trailing
+    change must rank WINNER > FLAT > LOSER with the exact percentages, regardless of the
+    real curated universe or provider state.
+    """
+    import meridian_backend.domain.services.market_data_service as svc
+
+    fixed_universe = [
+        {"symbol": "WINNER", "name": "Winner Corp", "currency": "USD", "exchange": "NASDAQ"},
+        {"symbol": "LOSER", "name": "Loser Corp", "currency": "USD", "exchange": "NASDAQ"},
+        {"symbol": "FLAT", "name": "Flat Corp", "currency": "USD", "exchange": "NASDAQ"},
+    ]
+    monkeypatch.setattr(svc, "CURATED_GAINERS_UNIVERSE", fixed_universe)
+
+    prices = {"WINNER": [100.0, 110.0], "LOSER": [100.0, 90.0], "FLAT": [100.0, 100.0]}
+
+    def fake_get_history(session: Session, symbol: str, currency: str, days: int) -> HistorySchema:
+        from datetime import date
+
+        from meridian_backend.domain.schemas.market_data import OhlcvBarSchema, ProvenanceSchema
+
+        bars = [
+            OhlcvBarSchema(
+                trading_date=date(2026, 1, i + 1), open=p, high=p, low=p, close=p, volume=1000
+            )
+            for i, p in enumerate(prices[symbol])
+        ]
+        return HistorySchema(
+            symbol=symbol,
+            currency=currency,
+            bars=bars,
+            provenance=ProvenanceSchema(
+                provider="demo",
+                source_type="fixture",
+                symbol=symbol,
+                market_timestamp=None,
+                retrieved_at=datetime.now(UTC),
+                freshness="demo",
+                known_delay_seconds=None,
+                quality_score=0.3,
+                error=None,
+            ),
+        )
+
+    monkeypatch.setattr(svc, "get_history", fake_get_history)
+
+    response = client.get("/api/v1/market-data/gainers")
+    assert response.status_code == 200
+    body = response.json()
+
+    assert [item["symbol"] for item in body["items"]] == ["WINNER", "FLAT", "LOSER"]
+    assert body["items"][0]["change_pct"] == pytest.approx(10.0)
+    assert body["items"][1]["change_pct"] == pytest.approx(0.0)
+    assert body["items"][2]["change_pct"] == pytest.approx(-10.0)
+    assert body["universe_size"] == 3
+
+
+def test_gainers_universe_includes_a_tracked_instrument(client: TestClient) -> None:
+    """An instrument the user actually added (with a ticker) must appear in the scanned
+    universe even if it's not in the curated list.
+    """
+    from meridian_backend.domain.models import IdentifierType, Instrument, InstrumentIdentifier
+
+    with Session(get_engine()) as session:
+        instrument = Instrument(
+            name="Totally Custom Corp",
+            asset_class="equity",
+            capability_status="full",
+            currency="USD",
+            exchange="NYSE",
+        )
+        session.add(instrument)
+        session.flush()
+        session.add(
+            InstrumentIdentifier(
+                instrument_id=instrument.id,
+                id_type=IdentifierType.TICKER,
+                value="CUSTOM_TICKER_XYZ",
+            )
+        )
+        session.commit()
+
+    response = client.get("/api/v1/market-data/gainers")
+    assert response.status_code == 200
+    # Not in demo fixtures, so it can't be priced — but it must count toward the universe.
+    assert response.json()["universe_size"] >= 9

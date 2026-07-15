@@ -24,6 +24,13 @@ def _setup_account(client: TestClient) -> tuple[int, int]:
 
 
 def _add_position(client: TestClient, account_id: int, name: str, ticker: str, qty: float) -> None:
+    # A ticker with real demo data has a live price, so quantity is auto-derived from
+    # current_value in the new value-based flow (Phase 4.1) — reverse-engineer
+    # current_value from the actual demo price so the resulting quantity is still exactly
+    # `qty`, keeping every downstream known-value assertion unchanged.
+    quote = client.get(
+        "/api/v1/market-data/quote", params={"symbol": ticker, "currency": "USD"}
+    ).json()
     client.post(
         "/api/v1/positions",
         json={
@@ -31,7 +38,7 @@ def _add_position(client: TestClient, account_id: int, name: str, ticker: str, q
             "instrument_name": name,
             "asset_class": "equity",
             "ticker": ticker,
-            "quantity": qty,
+            "current_value": qty * quote["price"],
             "avg_price": 100,
             "currency": "USD",
         },
@@ -85,6 +92,7 @@ def test_analysis_position_without_ticker_reports_reason(client: TestClient) -> 
             "account_id": account_id,
             "instrument_name": "Unlisted Fund",
             "asset_class": "fund",
+            "current_value": 500,
             "quantity": 1,
             "avg_price": 500,
             "currency": "USD",

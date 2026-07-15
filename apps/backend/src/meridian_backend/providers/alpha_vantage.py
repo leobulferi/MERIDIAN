@@ -2,6 +2,15 @@
 docs/DATA_PROVIDERS.md for the exact requests/responses and documentation citations).
 Free tier: 25 requests/day, no realtime/delayed entitlement, so every response here is
 categorized EOD — never REALTIME or DELAYED, which would be false on this tier.
+
+Symbols are passed through to Alpha Vantage verbatim (e.g. an exchange-suffixed symbol
+like "RACE.MI" for Ferrari on Borsa Italiana) — this adapter does zero symbol
+normalization. Whether Alpha Vantage's free tier actually serves Borsa Italiana data is
+UNVERIFIED (see docs/DATA_PROVIDERS.md's Phase 4.1 section): their documented examples
+cover UK/Germany/Canada/India/China exchanges but not Italy specifically, and no live key
+was available this session to test `.MI` symbols directly. If Alpha Vantage rejects a
+`.MI` symbol, the normal `ProviderError` → fallback-chain path handles it exactly like
+any other unsupported symbol — no special-casing needed here.
 """
 
 from __future__ import annotations
@@ -81,6 +90,10 @@ class AlphaVantageProvider:
                     asset_class=_map_asset_class(match.get("3. type", "")),
                     currency=match.get("8. currency", "USD"),
                     provenance=self._provenance(symbol, None),
+                    # "4. region" is Alpha Vantage's own documented field (e.g. "United
+                    # States", "Italy") — passed through verbatim, never inferred from the
+                    # symbol suffix ourselves.
+                    exchange=match.get("4. region") or None,
                 )
             )
         return results

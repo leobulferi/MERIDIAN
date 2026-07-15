@@ -2,6 +2,7 @@ import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link } from 'react-router-dom'
 
+import { TopGainersCard } from '../../components/TopGainersCard'
 import { Badge } from '../../components/ui/Badge'
 import { Card } from '../../components/ui/Card'
 import { EmptyState } from '../../components/ui/EmptyState'
@@ -18,6 +19,8 @@ export function MarketsSearchPage() {
   return (
     <>
       <PageHeader title={t('markets.title')} description={t('markets.description')} />
+
+      <TopGainersCard />
 
       <Card className="mb-6">
         <Input
@@ -51,6 +54,7 @@ export function MarketsSearchPage() {
                   </p>
                   <p className="text-sm text-text-muted">
                     {result.asset_class} · {result.currency}
+                    {result.exchange && <> · {result.exchange}</>}
                   </p>
                 </div>
                 {result.provenance.freshness === 'demo' && (

@@ -6,11 +6,15 @@ import { ProvenanceBadge } from './ProvenanceBadge'
 
 interface ProvenancePanelProps {
   provenance: Provenance
+  /** Phase 4.1: set when the caller requested more price points than were returned
+   * because the range was server-downsampled (Low Resource Mode) — shown as an honest
+   * note so a hovering user knows the chart doesn't reflect every single trading day. */
+  downsampled?: boolean
 }
 
 /** Full detail panel: provider, freshness, delay, retrieved-at, quality — CLAUDE.md
  * Phase 3 §10's required "provenance panel". */
-export function ProvenancePanel({ provenance }: ProvenancePanelProps) {
+export function ProvenancePanel({ provenance, downsampled = false }: ProvenancePanelProps) {
   const { t, i18n } = useTranslation()
   const language = i18n.language as Language
 
@@ -26,6 +30,12 @@ export function ProvenancePanel({ provenance }: ProvenancePanelProps) {
         <span className="text-text-muted">{t('provenance.freshness')}</span>
         <ProvenanceBadge freshness={provenance.freshness} />
       </div>
+      {downsampled && (
+        <div className="flex items-center justify-between">
+          <span className="text-text-muted">{t('provenance.downsampled')}</span>
+          <span className="text-text">{t('provenance.downsampledNote')}</span>
+        </div>
+      )}
       {provenance.market_timestamp && (
         <div className="flex items-center justify-between">
           <span className="text-text-muted">{t('provenance.marketTimestamp')}</span>

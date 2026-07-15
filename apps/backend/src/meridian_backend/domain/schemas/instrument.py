@@ -23,6 +23,7 @@ class InstrumentRead(BaseModel):
     asset_class: AssetClass
     capability_status: CapabilityStatus
     currency: str
+    exchange: str | None
     identifiers: list[InstrumentIdentifierRead]
     created_at: datetime
 
@@ -31,6 +32,7 @@ class InstrumentCreate(BaseModel):
     name: str
     asset_class: AssetClass
     currency: str = "EUR"
+    exchange: str | None = None
     ticker: str | None = None
     isin: str | None = None
 

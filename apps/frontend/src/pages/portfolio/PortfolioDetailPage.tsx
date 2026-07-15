@@ -1,8 +1,14 @@
-import type { AssetClass, Language, TransactionType } from '@meridian/shared/types'
+import type {
+  AssetClass,
+  InstrumentSearchResult,
+  Language,
+  TransactionType,
+} from '@meridian/shared/types'
 import { useState } from 'react'
 import { useTranslation } from 'react-i18next'
 import { Link, useNavigate, useParams } from 'react-router-dom'
 
+import { InstrumentAutocomplete } from '../../components/InstrumentAutocomplete'
 import { ProvenanceBadge } from '../../components/ProvenanceBadge'
 import { Badge } from '../../components/ui/Badge'
 import { Button } from '../../components/ui/Button'
@@ -13,6 +19,7 @@ import { Input } from '../../components/ui/Input'
 import { PageHeader } from '../../components/ui/PageHeader'
 import { Select } from '../../components/ui/Select'
 import { Skeleton } from '../../components/ui/Skeleton'
+import { ApiError } from '../../lib/api'
 import { formatDate, formatNumber } from '../../lib/format'
 import {
   useAccountsQuery,
@@ -171,12 +178,11 @@ export function PortfolioDetailPage() {
   const [accountCurrency, setAccountCurrency] = useState('EUR')
   const [selectedAccountId, setSelectedAccountId] = useState<number | null>(null)
 
-  const [posInstrumentName, setPosInstrumentName] = useState('')
-  const [posAssetClass, setPosAssetClass] = useState<AssetClass>('equity')
-  const [posTicker, setPosTicker] = useState('')
-  const [posQuantity, setPosQuantity] = useState('')
+  const [posSelected, setPosSelected] = useState<InstrumentSearchResult | null>(null)
+  const [posCurrentValue, setPosCurrentValue] = useState('')
   const [posAvgPrice, setPosAvgPrice] = useState('')
-  const [posFees, setPosFees] = useState('0')
+  const [posManualQuantity, setPosManualQuantity] = useState('')
+  const [posNeedsManualQuantity, setPosNeedsManualQuantity] = useState(false)
   const [posError, setPosError] = useState<string | null>(null)
 
   const [txType, setTxType] = useState<TransactionType>('deposit')
@@ -215,30 +221,44 @@ export function PortfolioDetailPage() {
 
   function handleCreatePosition() {
     setPosError(null)
-    if (!activeAccountId) return
-    const quantity = Number(posQuantity)
-    const avgPrice = Number(posAvgPrice)
-    if (!posInstrumentName.trim() || !quantity || !avgPrice) return
+    if (!activeAccountId || !posSelected) return
+    const currentValue = Number(posCurrentValue)
+    if (!currentValue || currentValue <= 0) return
+    const avgPrice = posAvgPrice.trim() ? Number(posAvgPrice) : undefined
+    const quantity =
+      posNeedsManualQuantity && posManualQuantity.trim() ? Number(posManualQuantity) : undefined
+
     createPositionMutation.mutate(
       {
         account_id: activeAccountId,
-        instrument_name: posInstrumentName.trim(),
-        asset_class: posAssetClass,
-        ticker: posTicker.trim() || undefined,
-        quantity,
+        instrument_name: posSelected.name,
+        asset_class: posSelected.asset_class as AssetClass,
+        exchange: posSelected.exchange ?? undefined,
+        ticker: posSelected.symbol,
+        current_value: currentValue,
         avg_price: avgPrice,
-        fees: Number(posFees) || 0,
+        quantity,
         currency: activeAccount?.currency ?? 'EUR',
       },
       {
         onSuccess: () => {
-          setPosInstrumentName('')
-          setPosTicker('')
-          setPosQuantity('')
+          setPosSelected(null)
+          setPosCurrentValue('')
           setPosAvgPrice('')
-          setPosFees('0')
+          setPosManualQuantity('')
+          setPosNeedsManualQuantity(false)
         },
-        onError: () => setPosError(t('portfolio.saveError')),
+        onError: (error) => {
+          if (
+            error instanceof ApiError &&
+            error.code === 'no_live_price_manual_quantity_required'
+          ) {
+            setPosNeedsManualQuantity(true)
+            setPosError(t('portfolio.noLivePriceManualQuantity'))
+          } else {
+            setPosError(t('portfolio.saveError'))
+          }
+        },
       },
     )
   }
@@ -465,52 +485,57 @@ export function PortfolioDetailPage() {
         {activeAccountId && (
           <div className="border-t border-border pt-4">
             <h3 className="mb-2 text-sm font-semibold text-text">{t('portfolio.addPosition')}</h3>
+            <p className="mb-3 text-xs text-text-muted">{t('portfolio.addPositionHint')}</p>
             <div className="grid grid-cols-1 gap-3 sm:grid-cols-3">
-              <Input
+              <InstrumentAutocomplete
                 label={t('portfolio.instrumentName')}
-                value={posInstrumentName}
-                onChange={(e) => setPosInstrumentName(e.target.value)}
-              />
-              <Select
-                label={t('portfolio.assetClassLabel')}
-                value={posAssetClass}
-                onChange={(e) => setPosAssetClass(e.target.value as AssetClass)}
-              >
-                {ASSET_CLASSES.map((ac) => (
-                  <option key={ac} value={ac}>
-                    {t(`onboarding.fields.assetClass_${ac}`)}
-                  </option>
-                ))}
-              </Select>
-              <Input
-                label={t('portfolio.ticker')}
-                value={posTicker}
-                onChange={(e) => setPosTicker(e.target.value)}
+                hint={t('portfolio.searchInstrument')}
+                selected={posSelected}
+                onSelect={(result) => {
+                  setPosSelected(result)
+                  setPosNeedsManualQuantity(false)
+                  setPosError(null)
+                }}
+                onClear={() => setPosSelected(null)}
               />
               <Input
                 type="number"
-                label={t('portfolio.quantity')}
-                value={posQuantity}
-                onChange={(e) => setPosQuantity(e.target.value)}
+                label={t('portfolio.currentValue')}
+                hint={t('portfolio.currentValueHint')}
+                value={posCurrentValue}
+                onChange={(e) => setPosCurrentValue(e.target.value)}
               />
               <Input
                 type="number"
-                label={t('portfolio.avgCost')}
+                label={t('portfolio.avgCostOptional')}
+                hint={
+                  posAvgPrice.trim()
+                    ? t('portfolio.avgCostHintFilled')
+                    : t('portfolio.avgCostHintEmpty')
+                }
                 value={posAvgPrice}
                 onChange={(e) => setPosAvgPrice(e.target.value)}
               />
-              <Input
-                type="number"
-                label={t('portfolio.fees')}
-                value={posFees}
-                onChange={(e) => setPosFees(e.target.value)}
-              />
+              {posNeedsManualQuantity && (
+                <Input
+                  type="number"
+                  label={t('portfolio.manualQuantity')}
+                  hint={t('portfolio.manualQuantityHint')}
+                  value={posManualQuantity}
+                  onChange={(e) => setPosManualQuantity(e.target.value)}
+                />
+              )}
             </div>
             {posError && <p className="mt-2 text-sm text-danger">{posError}</p>}
             <Button
               className="mt-3"
               onClick={handleCreatePosition}
-              disabled={createPositionMutation.isPending}
+              disabled={
+                createPositionMutation.isPending ||
+                !posSelected ||
+                !posCurrentValue ||
+                (posNeedsManualQuantity && !posManualQuantity)
+              }
             >
               {t('common.add')}
             </Button>

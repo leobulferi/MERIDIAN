@@ -36,6 +36,7 @@ def create_instrument_route(
         name=payload.name,
         asset_class=payload.asset_class,
         currency=payload.currency,
+        exchange=payload.exchange,
         ticker=payload.ticker,
         isin=payload.isin,
     )

@@ -59,6 +59,7 @@ class Quote:
     previous_close: float | None
     change_pct: float | None
     provenance: Provenance = field(kw_only=True)
+    exchange: str | None = None
 
 
 @dataclass
@@ -77,6 +78,10 @@ class HistoryResult:
     currency: str
     bars: list[OhlcvBar]
     provenance: Provenance = field(kw_only=True)
+    # True when the caller asked for more points than were returned because the range
+    # was long enough to be server-downsampled (Low Resource Mode, CLAUDE.md §3) rather
+    # than every raw daily bar being sent to the browser.
+    downsampled: bool = False
 
 
 @dataclass
@@ -86,6 +91,9 @@ class InstrumentSearchResult:
     asset_class: str
     currency: str
     provenance: Provenance = field(kw_only=True)
+    # Exchange/region label so search results can show US vs Italian (or other) listings
+    # distinctly. `None` when a provider genuinely doesn't report one (never guessed).
+    exchange: str | None = None
 
 
 class ProviderError(Exception):

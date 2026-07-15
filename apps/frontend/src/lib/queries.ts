@@ -268,6 +268,13 @@ export function useSearchMarketInstruments(query: string) {
   })
 }
 
+export function useTopGainersQuery() {
+  return useQuery({
+    queryKey: ['market-data', 'gainers'] as const,
+    queryFn: () => api.getTopGainers(),
+  })
+}
+
 // --- Providers (Phase 3) ---
 
 export function useProvidersQuery() {

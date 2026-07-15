@@ -24,6 +24,7 @@ def test_position_without_ticker_is_not_computable(client: TestClient) -> None:
             "account_id": account_id,
             "instrument_name": "Unlisted Private Fund",
             "asset_class": "fund",
+            "current_value": 500,
             "quantity": 10,
             "avg_price": 50,
             "currency": "USD",
@@ -36,6 +37,12 @@ def test_position_without_ticker_is_not_computable(client: TestClient) -> None:
 
 def test_position_with_demo_ticker_is_priced_with_known_pnl(client: TestClient) -> None:
     _, account_id = _setup_account(client)
+    quote = client.get(
+        "/api/v1/market-data/quote", params={"symbol": DEMO_SYMBOL, "currency": "USD"}
+    ).json()
+    price = quote["price"]
+    target_quantity = 10
+
     position = client.post(
         "/api/v1/positions",
         json={
@@ -43,20 +50,23 @@ def test_position_with_demo_ticker_is_priced_with_known_pnl(client: TestClient) 
             "instrument_name": "Apple Inc.",
             "asset_class": "equity",
             "ticker": DEMO_SYMBOL,
-            "quantity": 10,
+            "current_value": target_quantity * price,
             "avg_price": 100,
-            "fees": 0,
             "currency": "USD",
         },
     ).json()
 
+    assert position["quantity"] == pytest.approx(target_quantity, rel=1e-4)
     valuation = position["valuation"]
     assert valuation["market_value"] is not None
     assert valuation["provenance"]["freshness"] == "demo"
     # known relationship: market_value = quantity * market_price; pnl = market_value - cost_basis
-    expected_market_value = 10 * valuation["market_price"]
-    assert valuation["market_value"] == pytest.approx(expected_market_value)
-    assert valuation["unrealized_pnl"] == pytest.approx(expected_market_value - 1000)
+    expected_market_value = target_quantity * valuation["market_price"]
+    assert valuation["market_value"] == pytest.approx(expected_market_value, rel=1e-4)
+    expected_cost_basis = target_quantity * 100
+    assert valuation["unrealized_pnl"] == pytest.approx(
+        expected_market_value - expected_cost_basis, rel=1e-3
+    )
 
 
 def test_unsupported_asset_class_is_not_computable(client: TestClient) -> None:
@@ -68,6 +78,7 @@ def test_unsupported_asset_class_is_not_computable(client: TestClient) -> None:
             "instrument_name": "Some Collectible",
             "asset_class": "other",
             "ticker": "COLLECT1",
+            "current_value": 500,
             "quantity": 1,
             "avg_price": 500,
             "currency": "USD",
@@ -87,8 +98,7 @@ def test_dashboard_value_basis_market_price_when_all_positions_priced(client: Te
             "instrument_name": "Apple Inc.",
             "asset_class": "equity",
             "ticker": DEMO_SYMBOL,
-            "quantity": 5,
-            "avg_price": 100,
+            "current_value": 500,
             "currency": "USD",
         },
     )
@@ -108,8 +118,7 @@ def test_dashboard_value_basis_partial_when_mixed(client: TestClient) -> None:
             "instrument_name": "Apple Inc.",
             "asset_class": "equity",
             "ticker": DEMO_SYMBOL,
-            "quantity": 5,
-            "avg_price": 100,
+            "current_value": 500,
             "currency": "USD",
         },
     )
@@ -119,6 +128,7 @@ def test_dashboard_value_basis_partial_when_mixed(client: TestClient) -> None:
             "account_id": account_id,
             "instrument_name": "Unlisted Fund",
             "asset_class": "fund",
+            "current_value": 500,
             "quantity": 1,
             "avg_price": 500,
             "currency": "USD",
@@ -139,6 +149,7 @@ def test_dashboard_value_basis_at_cost_when_no_positions_priced(client: TestClie
             "account_id": account_id,
             "instrument_name": "Unlisted Fund",
             "asset_class": "fund",
+            "current_value": 500,
             "quantity": 1,
             "avg_price": 500,
             "currency": "USD",

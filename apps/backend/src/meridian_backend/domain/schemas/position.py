@@ -36,8 +36,16 @@ class PositionRead(BaseModel):
 
 
 class PositionCreate(BaseModel):
-    """Manual position entry. Internally merged (weighted average) with any existing
-    position for the same (account, instrument) — see `PositionService.manual_upsert`.
+    """Manual position entry — value-based by default (Phase 4.1): the user provides the
+    *current total value* of the holding (what their broker app shows today) and Meridian
+    derives the share quantity from the latest verified price, supporting fractional
+    shares end-to-end. `quantity` is a manual-entry fallback, required only when no live
+    price is available for the instrument (see `position_service._resolve_quantity_and_cost`)
+    — never silently guessed. `avg_price` is optional: if given, it's used as the true
+    historical cost basis; if omitted, `current_value` doubles as the cost basis, so P&L
+    tracks from the entry date onward. Internally merged (weighted average) with any
+    existing position for the same (account, instrument) — see
+    `position_service.manual_upsert_position`.
     """
 
     account_id: int
@@ -45,27 +53,35 @@ class PositionCreate(BaseModel):
     # If instrument_id is not supplied, an instrument is looked up/created from these:
     instrument_name: str | None = None
     asset_class: str | None = None
+    exchange: str | None = None
     ticker: str | None = None
     isin: str | None = None
 
-    quantity: float
-    avg_price: float
-    fees: float = 0.0
+    current_value: float
+    avg_price: float | None = None
+    quantity: float | None = None
     currency: str = "EUR"
     purchase_date: date | None = None
     notes: str | None = None
 
+    @field_validator("current_value")
+    @classmethod
+    def _validate_current_value(cls, value: float) -> float:
+        if value <= 0:
+            raise ValueError("Current value must be positive.")
+        return value
+
     @field_validator("quantity")
     @classmethod
-    def _validate_quantity(cls, value: float) -> float:
-        if value <= 0:
+    def _validate_quantity(cls, value: float | None) -> float | None:
+        if value is not None and value <= 0:
             raise ValueError("Quantity must be positive.")
         return value
 
-    @field_validator("avg_price", "fees")
+    @field_validator("avg_price")
     @classmethod
-    def _validate_non_negative(cls, value: float) -> float:
-        if value < 0:
+    def _validate_avg_price(cls, value: float | None) -> float | None:
+        if value is not None and value < 0:
             raise ValueError("Value cannot be negative.")
         return value
 

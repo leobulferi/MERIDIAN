@@ -10,16 +10,66 @@ from datetime import UTC, datetime
 
 from sqlmodel import Session, select
 
-from meridian_backend.domain.models import AssetClass, AuditEvent, Position
+from meridian_backend.domain.models import AssetClass, AuditEvent, Instrument, Position
 from meridian_backend.domain.schemas.position import PositionCreate, PositionRead, PositionUpdate
-from meridian_backend.domain.services import valuation_service
+from meridian_backend.domain.services import market_data_service, valuation_service
 from meridian_backend.domain.services.instrument_service import (
     find_or_create_instrument,
     get_instrument,
+    get_ticker_symbol,
     to_instrument_read,
 )
 from meridian_backend.domain.services.portfolio_service import get_account, list_accounts
 from meridian_backend.errors import DomainError
+
+# Fractional-share quantities are rounded to this many decimals to avoid float noise
+# (e.g. 500 / 3 -> 166.666667, not an ever-lengthening float repr) while still keeping
+# enough precision that the implied price (current_value / quantity) rounds back cleanly.
+QUANTITY_PRECISION = 6
+
+
+def _resolve_quantity_and_cost(
+    session: Session, instrument: Instrument, payload: PositionCreate
+) -> tuple[float, float]:
+    """Returns (quantity, cost_basis_per_unit).
+
+    Value-based by default: if a live price is available, quantity is *always* derived
+    from `current_value / latest_price` (an explicit `payload.quantity` is ignored in this
+    path — the whole point of value-based entry is not needing it). If no live price is
+    available, `payload.quantity` becomes required (raises `DomainError` prompting manual
+    entry instead of guessing). Cost basis is `payload.avg_price` when given, else falls
+    back to the entry-time unit price (computed or implied), so P&L starts flat and tracks
+    from today onward — CLAUDE.md §1 "never fabricate": we never invent a historical cost.
+    """
+    ticker = get_ticker_symbol(session, instrument.id) if instrument.id is not None else None
+    latest_price: float | None = None
+    if ticker is not None:
+        try:
+            quote = market_data_service.get_quote(session, ticker, payload.currency)
+        except DomainError:
+            latest_price = None
+        else:
+            latest_price = quote.price
+
+    if latest_price is not None:
+        quantity = round(payload.current_value / latest_price, QUANTITY_PRECISION)
+        cost_per_unit = payload.avg_price if payload.avg_price is not None else latest_price
+        return quantity, cost_per_unit
+
+    if payload.quantity is None:
+        raise DomainError(
+            "no_live_price_manual_quantity_required",
+            "No live price is available for this instrument right now (provider "
+            "unavailable or daily quota exhausted), so the quantity can't be computed "
+            "from the current value automatically. Enter the quantity manually to "
+            "continue.",
+        )
+    cost_per_unit = (
+        payload.avg_price
+        if payload.avg_price is not None
+        else payload.current_value / payload.quantity
+    )
+    return payload.quantity, cost_per_unit
 
 
 def to_position_read(session: Session, position: Position) -> PositionRead:
@@ -61,6 +111,7 @@ def manual_upsert_position(session: Session, payload: PositionCreate) -> Positio
             name=payload.instrument_name,
             asset_class=asset_class,
             currency=payload.currency,
+            exchange=payload.exchange,
             ticker=payload.ticker,
             isin=payload.isin,
         )
@@ -72,23 +123,21 @@ def manual_upsert_position(session: Session, payload: PositionCreate) -> Positio
         )
     ).first()
 
-    entry_cost_per_unit = payload.avg_price + (
-        payload.fees / payload.quantity if payload.quantity else 0.0
-    )
+    quantity, entry_cost_per_unit = _resolve_quantity_and_cost(session, instrument, payload)
 
     if existing is None:
         position = Position(
             account_id=account.id,
             instrument_id=instrument.id,
-            quantity=payload.quantity,
+            quantity=quantity,
             avg_cost=entry_cost_per_unit,
             currency=payload.currency,
             opened_at=payload.purchase_date,
             notes=payload.notes,
         )
     else:
-        total_cost = existing.quantity * existing.avg_cost + payload.quantity * entry_cost_per_unit
-        new_quantity = existing.quantity + payload.quantity
+        total_cost = existing.quantity * existing.avg_cost + quantity * entry_cost_per_unit
+        new_quantity = existing.quantity + quantity
         existing.avg_cost = total_cost / new_quantity
         existing.quantity = new_quantity
         existing.updated_at = datetime.now(UTC)
@@ -104,7 +153,8 @@ def manual_upsert_position(session: Session, payload: PositionCreate) -> Positio
                 {
                     "account_id": account.id,
                     "instrument_id": instrument.id,
-                    "quantity": payload.quantity,
+                    "current_value": payload.current_value,
+                    "quantity": quantity,
                 },
                 default=str,
             ),

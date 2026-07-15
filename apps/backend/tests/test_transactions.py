@@ -319,3 +319,66 @@ def test_buy_without_instrument_rejected(client: TestClient) -> None:
     )
     assert response.status_code == 400
     assert response.json()["error"]["code"] == "instrument_required"
+
+
+def test_oversell_is_rejected_with_fractional_holding(client: TestClient) -> None:
+    """Phase 4.1: the oversell invariant must hold exactly for fractional quantities, not
+    just whole shares — selling even a hair more than a 1.5-share holding is rejected.
+    """
+    _, account_id, instrument_id = _setup_account(client)
+    client.post(
+        "/api/v1/transactions",
+        json={
+            "account_id": account_id,
+            "type": "deposit",
+            "amount": 1000,
+            "currency": "EUR",
+            "transacted_at": "2026-01-01",
+        },
+    )
+    client.post(
+        "/api/v1/transactions",
+        json={
+            "account_id": account_id,
+            "instrument_id": instrument_id,
+            "type": "buy",
+            "quantity": 1.5,
+            "price": 200,
+            "fees": 0,
+            "currency": "EUR",
+            "transacted_at": "2026-01-02",
+        },
+    )
+
+    oversell = client.post(
+        "/api/v1/transactions",
+        json={
+            "account_id": account_id,
+            "instrument_id": instrument_id,
+            "type": "sell",
+            "quantity": 1.6,
+            "price": 200,
+            "currency": "EUR",
+            "transacted_at": "2026-01-03",
+        },
+    )
+    assert oversell.status_code == 400
+    assert oversell.json()["error"]["code"] == "oversell"
+
+    # Selling exactly the fractional holding must succeed.
+    exact_sell = client.post(
+        "/api/v1/transactions",
+        json={
+            "account_id": account_id,
+            "instrument_id": instrument_id,
+            "type": "sell",
+            "quantity": 1.5,
+            "price": 210,
+            "currency": "EUR",
+            "transacted_at": "2026-01-04",
+        },
+    )
+    assert exact_sell.status_code == 201
+
+    positions = client.get("/api/v1/positions", params={"account_id": account_id}).json()["items"]
+    assert positions[0]["quantity"] == pytest.approx(0)

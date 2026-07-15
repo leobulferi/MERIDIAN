@@ -12,6 +12,7 @@ import type {
   DiagnosticsResponse,
   FinancialProfileUpdate,
   FinancialProfileWithSummary,
+  GainersResponse,
   GenerateDecisionsResponse,
   GlossaryEntry,
   Goal,
@@ -359,6 +360,10 @@ export function getHistory(symbol: string, currency = 'USD', days = 90): Promise
 export function searchMarketInstruments(query: string): Promise<InstrumentSearchResult[]> {
   const search = new URLSearchParams({ q: query })
   return request<InstrumentSearchResult[]>(`/api/v1/market-data/search?${search.toString()}`)
+}
+
+export function getTopGainers(): Promise<GainersResponse> {
+  return request<GainersResponse>('/api/v1/market-data/gainers')
 }
 
 // --- Providers (Phase 3) ---

@@ -130,6 +130,43 @@ def test_missing_quote_data_raises_provider_error() -> None:
         provider.get_latest_quote("IBM", "USD")
 
 
+# Shape per Alpha Vantage's own documented SYMBOL_SEARCH examples (region field values
+# are their own docs' examples — "United States"/"United Kingdom" — not a claim about
+# Italy, which is UNVERIFIED; see docs/DATA_PROVIDERS.md Phase 4.1 section).
+RECORDED_SYMBOL_SEARCH = {
+    "bestMatches": [
+        {
+            "1. symbol": "IBM",
+            "2. name": "International Business Machines",
+            "3. type": "Equity",
+            "4. region": "United States",
+            "8. currency": "USD",
+        },
+        {
+            "1. symbol": "TSCO.LON",
+            "2. name": "Tesco PLC",
+            "3. type": "Equity",
+            "4. region": "United Kingdom",
+            "8. currency": "GBP",
+        },
+    ]
+}
+
+
+def test_search_instruments_parses_region_as_exchange() -> None:
+    fake_client = _FakeClient(RECORDED_SYMBOL_SEARCH)
+    provider = AlphaVantageProvider(api_key="demo", client=fake_client)  # type: ignore[arg-type]
+
+    results = provider.search_instruments("test")
+
+    assert len(results) == 2
+    assert results[0].symbol == "IBM"
+    assert results[0].exchange == "United States"
+    assert results[1].symbol == "TSCO.LON"
+    assert results[1].exchange == "United Kingdom"
+    assert results[1].currency == "GBP"
+
+
 def test_network_error_raises_provider_error() -> None:
     class _RaisingClient:
         def get(self, url: str, params: dict[str, str]) -> None:

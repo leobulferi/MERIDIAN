@@ -231,6 +231,7 @@ export interface Instrument {
   asset_class: AssetClass
   capability_status: CapabilityStatus
   currency: string
+  exchange: string | null
   identifiers: InstrumentIdentifier[]
   created_at: string
 }
@@ -239,6 +240,7 @@ export interface InstrumentCreate {
   name: string
   asset_class: AssetClass
   currency?: string
+  exchange?: string | null
   ticker?: string | null
   isin?: string | null
 }
@@ -267,6 +269,7 @@ export interface Quote {
   previous_close: number | null
   change_pct: number | null
   provenance: Provenance
+  exchange: string | null
 }
 
 export interface OhlcvBar {
@@ -283,6 +286,7 @@ export interface History {
   currency: string
   bars: OhlcvBar[]
   provenance: Provenance
+  downsampled: boolean
 }
 
 export interface InstrumentSearchResult {
@@ -291,6 +295,23 @@ export interface InstrumentSearchResult {
   asset_class: string
   currency: string
   provenance: Provenance
+  exchange: string | null
+}
+
+export interface Gainer {
+  symbol: string
+  name: string
+  exchange: string | null
+  currency: string
+  change_pct: number
+  latest_price: number
+  provenance: Provenance
+}
+
+export interface GainersResponse {
+  items: Gainer[]
+  universe_size: number
+  trading_days: number
 }
 
 export interface ProviderStatus {
@@ -352,11 +373,15 @@ export interface PositionCreate {
   instrument_id?: number | null
   instrument_name?: string
   asset_class?: AssetClass
+  exchange?: string | null
   ticker?: string
   isin?: string
-  quantity: number
-  avg_price: number
-  fees?: number
+  // Value-based entry (Phase 4.1): the current total value of the holding, in `currency`.
+  // Quantity is derived from this ÷ the latest verified price; `quantity` below is only a
+  // manual fallback, required when no live price is available for the instrument.
+  current_value: number
+  avg_price?: number | null
+  quantity?: number | null
   currency?: string
   purchase_date?: string
   notes?: string

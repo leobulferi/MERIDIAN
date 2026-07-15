@@ -48,6 +48,8 @@ from meridian_backend.domain.schemas.instrument import (
 )
 from meridian_backend.domain.schemas.market_data import (
     CacheStatsSchema,
+    GainerSchema,
+    GainersResponseSchema,
     HistorySchema,
     InstrumentSearchResultSchema,
     OhlcvBarSchema,
@@ -106,6 +108,8 @@ __all__ = [
     "FinancialProfileRead",
     "FinancialProfileUpdate",
     "FinancialProfileWithSummary",
+    "GainerSchema",
+    "GainersResponseSchema",
     "GenerateDecisionsResponse",
     "GlossaryEntry",
     "GoalCreate",

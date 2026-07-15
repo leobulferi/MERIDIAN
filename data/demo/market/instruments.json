@@ -4,61 +4,85 @@
       "symbol": "AAPL",
       "name": "Apple Inc.",
       "asset_class": "equity",
-      "currency": "USD"
+      "currency": "USD",
+      "exchange": "NASDAQ"
     },
     {
       "symbol": "MSFT",
       "name": "Microsoft Corporation",
       "asset_class": "equity",
-      "currency": "USD"
+      "currency": "USD",
+      "exchange": "NASDAQ"
     },
     {
       "symbol": "GOOGL",
       "name": "Alphabet Inc. Class A",
       "asset_class": "equity",
-      "currency": "USD"
+      "currency": "USD",
+      "exchange": "NASDAQ"
     },
     {
       "symbol": "AMZN",
       "name": "Amazon.com Inc.",
       "asset_class": "equity",
-      "currency": "USD"
+      "currency": "USD",
+      "exchange": "NASDAQ"
     },
     {
       "symbol": "TSLA",
       "name": "Tesla Inc.",
       "asset_class": "equity",
-      "currency": "USD"
+      "currency": "USD",
+      "exchange": "NASDAQ"
     },
     {
       "symbol": "NVDA",
       "name": "NVIDIA Corporation",
       "asset_class": "equity",
-      "currency": "USD"
+      "currency": "USD",
+      "exchange": "NASDAQ"
     },
     {
       "symbol": "IWDA",
       "name": "iShares Core MSCI World UCITS ETF",
       "asset_class": "etf",
-      "currency": "EUR"
+      "currency": "EUR",
+      "exchange": "Borsa Italiana"
     },
     {
       "symbol": "VWCE",
       "name": "Vanguard FTSE All-World UCITS ETF",
       "asset_class": "etf",
-      "currency": "EUR"
+      "currency": "EUR",
+      "exchange": "Borsa Italiana"
     },
     {
       "symbol": "EIMI",
       "name": "iShares Core MSCI EM IMI UCITS ETF",
       "asset_class": "etf",
-      "currency": "USD"
+      "currency": "USD",
+      "exchange": "London Stock Exchange"
     },
     {
       "symbol": "AGGH",
       "name": "iShares Core Global Aggregate Bond UCITS ETF",
       "asset_class": "bond",
-      "currency": "EUR"
+      "currency": "EUR",
+      "exchange": "Borsa Italiana"
+    },
+    {
+      "symbol": "ENI.MI",
+      "name": "Eni S.p.A.",
+      "asset_class": "equity",
+      "currency": "EUR",
+      "exchange": "Borsa Italiana"
+    },
+    {
+      "symbol": "RACE.MI",
+      "name": "Ferrari N.V.",
+      "asset_class": "equity",
+      "currency": "EUR",
+      "exchange": "Borsa Italiana"
     }
   ]
 }

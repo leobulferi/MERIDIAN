@@ -25,16 +25,20 @@ PRICES_DIR = MARKET_DIR / "prices"
 TRADING_DAYS = 756  # ~3 years at ~252 trading days/year
 
 INSTRUMENTS = [
-    {"symbol": "AAPL", "name": "Apple Inc.", "asset_class": "equity", "currency": "USD", "start_price": 180.0, "annual_vol": 0.28},
-    {"symbol": "MSFT", "name": "Microsoft Corporation", "asset_class": "equity", "currency": "USD", "start_price": 340.0, "annual_vol": 0.25},
-    {"symbol": "GOOGL", "name": "Alphabet Inc. Class A", "asset_class": "equity", "currency": "USD", "start_price": 135.0, "annual_vol": 0.30},
-    {"symbol": "AMZN", "name": "Amazon.com Inc.", "asset_class": "equity", "currency": "USD", "start_price": 145.0, "annual_vol": 0.33},
-    {"symbol": "TSLA", "name": "Tesla Inc.", "asset_class": "equity", "currency": "USD", "start_price": 250.0, "annual_vol": 0.55},
-    {"symbol": "NVDA", "name": "NVIDIA Corporation", "asset_class": "equity", "currency": "USD", "start_price": 450.0, "annual_vol": 0.45},
-    {"symbol": "IWDA", "name": "iShares Core MSCI World UCITS ETF", "asset_class": "etf", "currency": "EUR", "start_price": 85.0, "annual_vol": 0.16},
-    {"symbol": "VWCE", "name": "Vanguard FTSE All-World UCITS ETF", "asset_class": "etf", "currency": "EUR", "start_price": 105.0, "annual_vol": 0.16},
-    {"symbol": "EIMI", "name": "iShares Core MSCI EM IMI UCITS ETF", "asset_class": "etf", "currency": "USD", "start_price": 30.0, "annual_vol": 0.22},
-    {"symbol": "AGGH", "name": "iShares Core Global Aggregate Bond UCITS ETF", "asset_class": "bond", "currency": "EUR", "start_price": 4.8, "annual_vol": 0.06},
+    {"symbol": "AAPL", "name": "Apple Inc.", "asset_class": "equity", "currency": "USD", "exchange": "NASDAQ", "start_price": 180.0, "annual_vol": 0.28},
+    {"symbol": "MSFT", "name": "Microsoft Corporation", "asset_class": "equity", "currency": "USD", "exchange": "NASDAQ", "start_price": 340.0, "annual_vol": 0.25},
+    {"symbol": "GOOGL", "name": "Alphabet Inc. Class A", "asset_class": "equity", "currency": "USD", "exchange": "NASDAQ", "start_price": 135.0, "annual_vol": 0.30},
+    {"symbol": "AMZN", "name": "Amazon.com Inc.", "asset_class": "equity", "currency": "USD", "exchange": "NASDAQ", "start_price": 145.0, "annual_vol": 0.33},
+    {"symbol": "TSLA", "name": "Tesla Inc.", "asset_class": "equity", "currency": "USD", "exchange": "NASDAQ", "start_price": 250.0, "annual_vol": 0.55},
+    {"symbol": "NVDA", "name": "NVIDIA Corporation", "asset_class": "equity", "currency": "USD", "exchange": "NASDAQ", "start_price": 450.0, "annual_vol": 0.45},
+    {"symbol": "IWDA", "name": "iShares Core MSCI World UCITS ETF", "asset_class": "etf", "currency": "EUR", "exchange": "Borsa Italiana", "start_price": 85.0, "annual_vol": 0.16},
+    {"symbol": "VWCE", "name": "Vanguard FTSE All-World UCITS ETF", "asset_class": "etf", "currency": "EUR", "exchange": "Borsa Italiana", "start_price": 105.0, "annual_vol": 0.16},
+    {"symbol": "EIMI", "name": "iShares Core MSCI EM IMI UCITS ETF", "asset_class": "etf", "currency": "USD", "exchange": "London Stock Exchange", "start_price": 30.0, "annual_vol": 0.22},
+    {"symbol": "AGGH", "name": "iShares Core Global Aggregate Bond UCITS ETF", "asset_class": "bond", "currency": "EUR", "exchange": "Borsa Italiana", "start_price": 4.8, "annual_vol": 0.06},
+    # Italian equities (Phase 4.1) — Borsa Italiana, EUR, .MI-suffixed symbols matching
+    # the real-world convention (see docs/DATA_PROVIDERS.md for real-provider coverage).
+    {"symbol": "ENI.MI", "name": "Eni S.p.A.", "asset_class": "equity", "currency": "EUR", "exchange": "Borsa Italiana", "start_price": 14.2, "annual_vol": 0.26},
+    {"symbol": "RACE.MI", "name": "Ferrari N.V.", "asset_class": "equity", "currency": "EUR", "exchange": "Borsa Italiana", "start_price": 380.0, "annual_vol": 0.24},
 ]
 
 TRADING_DAYS_PER_YEAR = 252
@@ -100,6 +104,7 @@ def main() -> None:
                 "name": spec["name"],
                 "asset_class": spec["asset_class"],
                 "currency": spec["currency"],
+                "exchange": spec["exchange"],
             }
         )
         print(f"wrote {csv_path.relative_to(ROOT_DIR)} ({len(rows)} rows)")

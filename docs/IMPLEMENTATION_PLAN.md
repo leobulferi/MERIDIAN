@@ -1088,3 +1088,182 @@ verified at iPhone width (390px) with zero console errors; `git status` is clean
 secrets, caches, or local databases committed. `docs/DELIVERY_REPORT.md` (new, per the
 master spec §44 format) is the complete, factual v0.1 delivery summary.
 
+---
+
+## Phase 4.1 — v0.1 Improvements: Data Coverage, Chart Timeframes & Hover, Position UX, Weekly Top Movers
+
+Session date 2026-07-15, same Windows + Git Bash machine as the earlier Windows-specific
+fixes (venv activation, ICU number formatting, CSV temp-file handling) — nothing in this
+phase regressed those.
+
+### Provider verification (see `docs/DATA_PROVIDERS.md` for the full write-up)
+
+Live-verified this session: Twelve Data's free tier explicitly excludes EU markets
+(confirmed from `twelvedata.com/pricing`); EODHD's free tier is 20 req/day and, per its
+own exchange-list docs plus a community forum thread
+(`forum.eodhd.com/t/italy-stock-exchange/738`) explicitly requesting Borsa Italiana with
+no resolution over multiple years, does not support Italy on any plan. Alpha Vantage's
+`LISTING_STATUS` (live-tested with the `demo` key) returned real data covering only
+US exchanges (NASDAQ/NYSE/BATS/AMEX/NYSE ARCA/NYSE MKT) — expected, since that endpoint
+is documented as US-only — but it did confirm **Ferrari (`RACE`) has a real NYSE listing**
+Alpha Vantage already serves (Phase 3-verified). No live Alpha Vantage key was available
+to test `.MI` symbols against `GLOBAL_QUOTE`/`TIME_SERIES_DAILY_ADJUSTED` directly (the
+`demo` key only serves a small fixed set of demo responses, confirmed by testing
+`SYMBOL_SEARCH?keywords=Ferrari` and `GLOBAL_QUOTE?symbol=RACE.MI` live — both returned
+the generic demo-key message, not real data).
+
+**Decision (confirmed with the user via `AskUserQuestion` before implementing):** pass
+`.MI` symbols to Alpha Vantage in production exactly like any other symbol (zero
+normalization in the adapter) and let the existing fallback chain (real provider → cache
+→ demo) handle whatever Alpha Vantage actually does with them — this is **UNVERIFIED**,
+not confirmed working, and is documented as such. Ferrari is verified-coverable today via
+its NYSE ticker; Eni (no US listing) has no verified free-tier real-data path from any
+provider evaluated.
+
+### What was built
+
+- **Exchange field**: `Instrument.exchange` (migration `0005_instrument_exchange`,
+  additive/nullable — applied to the actual pre-existing local database with zero data
+  loss, verified by row-count comparison before/after), threaded through
+  `InstrumentSearchResult`/`Quote` (backend dataclasses + Pydantic schemas + TS types),
+  populated from Alpha Vantage's own documented `"4. region"` `SYMBOL_SEARCH` field and
+  from the demo fixtures' new `exchange` column. Two Italian equities added to the DEMO
+  universe: `ENI.MI` (Eni S.p.A.) and `RACE.MI` (Ferrari N.V.), Borsa Italiana, EUR —
+  `scripts/generate_demo_market_data.py` updated and re-run (regenerating all fixture
+  CSVs shifts their trailing date window to end "today", per the script's existing
+  "business days ending today" design — not a data-quality change, just today's date
+  differing from the session that first generated them).
+- **Chart timeframes + downsampling**: `apps/frontend/src/lib/timeframes.ts`
+  (`5D/1M/3M/6M/YTD/1Y/MAX`, no `1D` — EOD-only data, a fake intraday view would
+  misrepresent it) wired into `MarketsInstrumentPage`'s existing `days` param. Server-side
+  downsampling (`market_data_service._downsample`, `MAX_CHART_POINTS = 180`) applies
+  uniformly across the real-provider, cache, and demo response paths, always keeping the
+  most recent bar exact; `HistorySchema.downsampled` surfaces this honestly in the
+  `ProvenancePanel` (new optional prop) rather than silently thinning data.
+- **Chart hover tooltip**: `PriceChart` now tracks pointer position via React's
+  `onPointerDown`/`onPointerMove`/`onPointerLeave` (Pointer Events, not separate
+  mouse/touch handlers — the same events fire for mouse, touch, and pen), rendering a
+  crosshair + exact locale-formatted date/price at the nearest bar. Nearest-point
+  resolution (`resolveHoverIndex`) is a pure, unit-tested function in
+  `apps/frontend/src/lib/priceChart.ts`.
+- **Top weekly gainers**: `market_data_service.get_top_gainers` — a small, documented,
+  curated US+IT universe (`CURATED_GAINERS_UNIVERSE`, 8 symbols) merged with every
+  instrument the user has actually tracked (deduplicated by symbol), ranked by % change
+  over the trailing 5 trading days. Reuses `get_history`'s existing cache/quota/fallback
+  chain per symbol rather than a separate code path, so it never bypasses quota tracking.
+  New `GET /api/v1/market-data/gainers` endpoint; `TopGainersCard.tsx` on the Markets page
+  shows rank/name/ticker/exchange/%change/freshness badge with an honest
+  "ranked only within Meridian's tracked universe (N instruments)" note — never implied
+  to be the whole market.
+- **Position entry, rebuilt as value-based**: `PositionCreate.current_value` (required)
+  replaces `quantity`+`avg_price` as the primary input; quantity is derived from
+  `current_value ÷ latest verified price` (`position_service._resolve_quantity_and_cost`,
+  rounded to 6 decimals) when a live price is available, with fractional shares working
+  end-to-end (float column already supported them; no migration needed there). `quantity`
+  becomes a manual-entry fallback, required only when no live price is available — the
+  API raises a specific `no_live_price_manual_quantity_required` `DomainError` (never
+  silently guesses) that the frontend catches to reveal a manual-quantity field.
+  `avg_price` is optional: given, it's the true historical cost basis; blank, and
+  `current_value` doubles as the cost basis so P&L tracks from today. The old `fees`
+  field on `PositionCreate` was removed entirely (unused once the flow no longer folds
+  fees into cost-per-unit) — `Transaction.fees` (BUY/SELL logging) is untouched.
+  `InstrumentAutocomplete.tsx` (new): debounced, keyboard-navigable search over
+  `/market-data/search` (not the local `/instruments` reference-data search), so
+  selecting a result auto-fills name/ticker/exchange/asset-class with no manual asset-class
+  input in the common path.
+- **Terminology**: "Commissioni"/"Fees" → "Costo di gestione"/"Management cost" across the
+  3 i18n keys that used it (`portfolio.fees`, `csvImport.field_fees`,
+  `portfolio.txType_fee`) — the position quick-add form no longer has a fees field at all
+  (see above), so this only affects the transaction-logging form and CSV import mapping,
+  which still have one. IT/EN key parity verified programmatically (632/632 keys match,
+  zero on either side only).
+
+### Verification actually run this session
+
+```
+$ bash scripts/test.sh
+Backend: ruff/mypy/pytest → 169 passed (154 before this phase)
+Frontend: eslint/prettier/tsc/vitest → 16 test files, 69 passed (42 before this phase)
+→ All checks passed.
+
+$ cd apps/frontend && npm run build → succeeds (503.75 kB main chunk, above the
+  500kB advisory threshold — noted, not addressed: code-splitting is out of this
+  phase's scope and was not requested)
+
+$ alembic upgrade head against the actual pre-existing data/local/meridian.db
+  (3 instruments, 4 positions, 2 portfolios, 2 accounts before -> identical counts
+  after, `exchange` column present and NULL on pre-existing rows)
+```
+
+**Manual browser verification** (headless Chromium via Playwright, scratch-installed,
+not a project dependency), against the real running app with the real (non-test) local
+database:
+
+- `GET /api/v1/market-data/gainers` and `.../search?q=ferrari` hit directly via curl:
+  real JSON with `ENI.MI`/`RACE.MI` correctly ranked/found alongside US names, `exchange`
+  populated.
+- Markets page: Top Gainers card renders ranked list with exchange labels and the
+  universe-size note, at both desktop and 390px mobile width; found and fixed a mobile
+  polish issue (badge text wrapping mid-word) by adding `whitespace-nowrap` + relying on
+  the existing `overflow-x-auto` pattern already used elsewhere in the app.
+  Searching "ferrari" finds `RACE.MI` with "Borsa Italiana" shown.
+- Instrument detail page (`/markets/RACE.MI`): timeframe pills switch ranges and refetch
+  (confirmed via network log), YTD correctly triggers the downsampling note at 196 days
+  (> the 180-point threshold).
+- **Chart hover**: real mouse hover on desktop produced the exact expected tooltip
+  ("14 mag 2026 — 509,68 USD"). Playwright's synthetic touch-tap simulation
+  (`touchscreen.tap`/locator `.tap()`) did *not* reliably trigger it in headless
+  Chromium even with iPhone device emulation — but dispatching a native
+  `PointerEvent({pointerType: 'touch'})` directly (exactly what a real browser
+  synthesizes from an actual finger touch) **did** trigger the identical handler and
+  render the tooltip correctly. This is recorded honestly as: the component's touch
+  handling is verified correct at the event-handling level; end-to-end confirmation on
+  a physical iPhone was not performed this session (none was available) and is worth
+  doing before fully relying on it.
+- Position entry: searched "eni" in the real app, selected `ENI.MI` (Borsa Italiana)
+  from the autocomplete, saw the "Valore attuale"/"Prezzo medio di acquisto
+  (facoltativo)" fields with the exact adaptive hint text; the transaction-logging
+  form below correctly shows "Costo di gestione" instead of "Commissioni".
+
+### Deviations / limitations
+
+- Borsa Italiana support via Alpha Vantage is **UNVERIFIED** (see above) — this is a
+  known, documented limitation, not an oversight. Re-verify with a real API key before
+  depending on it for actual Italian equity pricing.
+- No physical iPhone was available to confirm the chart's touch hover end-to-end (see
+  above) — verified correct at the event-handler level via direct `PointerEvent`
+  dispatch instead.
+- Main frontend JS chunk crossed the 500kB advisory size warning this phase (was already
+  close). Code-splitting wasn't requested and is deferred, not fixed.
+
+### Phase 4.1 report (factual, this session)
+
+**What was built:** all four scope items — verified provider research with an honest
+UNVERIFIED conclusion for Borsa Italiana pricing (Ferrari's NYSE listing verified
+instead); chart timeframe selector + server-side downsampling + hover/touch crosshair
+tooltip; top-10 weekly gainers backend endpoint and Markets UI card with honest
+universe labeling; a rebuilt value-based position-entry flow (autocomplete,
+fractional shares, optional true-cost-basis field, honest manual-quantity fallback when
+no live price exists) plus the "costo di gestione" terminology rename.
+
+**Tests added:** 15 backend (exchange/downsampling/gainers: 10; value-based
+entry/fractional math/manual-quantity/oversell: 5) + 8 existing backend tests updated
+for the new `PositionCreate` shape; 27 frontend (pure-function hover/timeframe math,
+`PriceChart` hover/crosshair/touch, `MarketsInstrumentPage` timeframe wiring,
+`TopGainersCard`, `InstrumentAutocomplete`, position-entry form value-based math +
+manual-quantity fallback) — 169 backend / 69 frontend total, all passing.
+
+**Acceptance criteria status:** Ferrari found via autocomplete and added with only its
+current value (fractional shares, real NYSE-sourced price, truthful provenance) —
+verified live in the running app; adding with an optional purchase price separately
+verified to produce correct historical P&L via
+`test_manual_position_optional_avg_price_sets_true_historical_cost_basis` and the live
+browser check. Chart hover verified correct on desktop mouse and at the touch-event-
+handling level (not on a physical iPhone — see limitations). Timeframe selector
+verified on demo data (real-provider path unverified without a live API key, same
+limitation as Phase 3). Top-10 gainers verified rendering credential-free on demo data
+with honest universe labeling. All new UI has full IT/EN coverage (632/632 keys,
+verified programmatically). `bash scripts/test.sh` passes on this Windows machine;
+production build succeeds; migrations verified against the actual pre-existing
+database with zero data loss; `git status` is clean.
+
